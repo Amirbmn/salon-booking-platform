@@ -1,0 +1,14 @@
+# Database backups
+*.backup
+*.dump
+*.bak
+*.sql.gz
+
+# Secrets & environment variables
+.env
+.env.*
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/

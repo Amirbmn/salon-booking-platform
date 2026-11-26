@@ -1,0 +1,45 @@
+erDiagram
+    users ||--o{ user_sessions : "has"
+    users ||--o{ salon_staff : "works_as"
+    users ||--o{ salon_customers : "linked_to"
+
+    salons ||--o{ salon_working_hours : "defines"
+    salons ||--o{ salon_staff : "employs"
+    salons ||--o{ salon_customers : "owns_profiles"
+    salons ||--o{ service_categories : "organizes"
+    salons ||--o{ services : "offers"
+    salons ||--o{ resources : "owns"
+    salons ||--o{ discounts : "creates"
+    salons ||--o{ appointments : "hosts"
+    salons ||--o{ transactions : "records"
+    salons ||--o{ notifications : "sends"
+    salons ||--o{ reviews : "receives"
+    salons ||--o{ audit_logs : "audits"
+
+    salon_customers ||--o{ customer_notes : "has"
+    salon_customers ||--o{ appointments : "books"
+    salon_customers ||--o{ reviews : "writes"
+
+    service_categories ||--o{ services : "contains"
+    services ||--o{ service_modifiers : "has_factors"
+    services ||--o{ staff_services : "performed_by"
+    services ||--o{ service_resources : "requires"
+
+    salon_staff ||--o{ staff_services : "can_perform"
+    salon_staff ||--o{ staff_shifts : "has_weekly"
+    salon_staff ||--o{ staff_time_offs : "takes_leave_or_block"
+    salon_staff ||--o{ appointment_services : "assigned_to"
+
+    resources ||--o{ service_resources : "needed_by"
+    resources ||--o{ appointment_resource_allocations : "allocated_in"
+
+    discounts ||--o{ appointments : "applied_to"
+
+    appointments ||--o{ appointment_services : "contains_sequential"
+    appointments ||--o{ appointment_status_history : "logs_transitions"
+    appointments ||--o{ transactions : "paid_via"
+    appointments ||--o{ guest_access_tokens : "accessed_via"
+    appointments ||--o{ notifications : "triggers"
+
+    appointment_services ||--o{ appointment_resource_allocations : "locks"
+    appointment_services ||--o| reviews : "rated_by_one"
