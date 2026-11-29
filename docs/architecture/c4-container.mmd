@@ -1,0 +1,18 @@
+C4Container
+    title نمودار سطح ۲ (Container Diagram) - سامانه رزرو و مدیریت آرایشگاه زنانه (فاز دوم)
+
+    Person(users, "کاربران سامانه", "مشتری، آرایشگر، مدیر سالن، پذیرش")
+
+    System_Boundary(salon_platform, "Salon Booking Platform") {
+        Container(spa, "Web Front-end (RTL Mobile-First)", "Responsive Web App", "واسط کاربری فارسی با تقویم شمسی؛ مسئولیت: امیرحسین بهمنی")
+        Container(api, "Back-end REST API", "Python / FastAPI (Layered Architecture)", "منطق هسته، احراز هویت، موتور رزرو اتمیک و پنل‌ها؛ مسئولیت: کیارش سعیدی‌منش و متین ارجمند")
+        ContainerDb(db, "PostgreSQL 15+ Database", "Relational DB + btree_gist + RLS", "ذخیره داده‌های چندسالن، قید اتمیک ضد تداخل و ممیزی؛ مسئولیت: متین ارجمند")
+    }
+
+    System_Ext(sms_adapter, "Notification / SMS Adapter", "Pluggable Interface", "صف اعلان‌ها در جدول notifications و ارسال کنترل‌شده")
+
+    Rel(users, spa, "استفاده از مرورگر موبایل/دسکتاپ", "HTTPS")
+    Rel(spa, api, "فراخوانی RESTful API + JWT", "HTTPS / JSON")
+    Rel(api, db, "تراکنش‌های SQL با SET LOCAL app.current_salon_id", "PostgreSQL / psycopg")
+    Rel(api, sms_adapter, "ارسال OTP و اعلان تغییرات نوبت", "Internal Adapter")
+

@@ -1,0 +1,38 @@
+C4Component
+    title نمودار سطح ۳ (Component Diagram) - اجزای داخلی Back-end REST API
+
+    Container(spa, "Web Front-end", "RTL Web App", "کلاینت وب")
+    ContainerDb(db, "PostgreSQL 15+", "Database", "جداول، تریگرها، قیدهای GIST و RLS")
+
+    Container_Boundary(api_boundary, "Back-end REST API (Layered: Controller -> Service -> Repository)") {
+        Component(auth_ctrl, "Auth & RBAC Controllers/Middlewares", "FastAPI Router + Depends", "ثبت‌نام، ورود OTP/رمز، توکن مهمان، کنترل نقش و جداسازی سالن (کیارش)")
+        Component(booking_ctrl, "Availability & Booking Controllers", "FastAPI Router", "محاسبه بازه آزاد شمسی، ثبت رزرو اتمیک، لغو و جابه‌جایی (کیارش)")
+        Component(panel_ctrl, "Manager & Stylist Controllers", "FastAPI Router", "مدیریت خدمات/شیفت، اجرای خدمت، نظرات و گزارش‌ها (متین)")
+
+        Component(auth_svc, "AuthService & AuditService", "Service Layer", "هش رمز/OTP، مدیریت نشست، تولید توکن مهمان و ثبت ممیزی")
+        Component(avail_svc, "AvailabilityService & JalaliTimeUtils", "Service Layer", "محاسبه ظرفیت واقعی با شیفت، استراحت، مرخصی، بافر و منابع مشترک")
+        Component(booking_svc, "BookingService", "Service Layer", "ثبت اتمیک چندخدمتی، idempotency، تخفیف، بیعانه و انقضای hold")
+        Component(state_svc, "AppointmentStateService & RescheduleService", "Service Layer", "ماشین وضعیت نوبت، قوانین مهلت لغو، جابه‌جایی اتمیک و استثنای مدیر")
+
+        Component(repos, "Repositories (Auth, Capacity, Booking, Lifecycle)", "Repository Layer", "کوئری‌های پارامتریک و مدیریت تراکنش با app.current_salon_id")
+    }
+
+    Rel(spa, auth_ctrl, "POST /api/v1/auth/*", "JSON / HTTPS")
+    Rel(spa, booking_ctrl, "GET availability, POST appointments, cancel/reschedule", "JSON / HTTPS")
+    Rel(spa, panel_ctrl, "Manager / Stylist / Reviews APIs", "JSON / HTTPS")
+
+    Rel(auth_ctrl, auth_svc, "فراخوانی")
+    Rel(booking_ctrl, avail_svc, "فراخوانی")
+    Rel(booking_ctrl, booking_svc, "فراخوانی")
+    Rel(booking_ctrl, state_svc, "فراخوانی")
+    Rel(panel_ctrl, state_svc, "استفاده مشترک برای تغییر وضعیت نوبت")
+
+    Rel(booking_svc, avail_svc, "اعتبارسنجی مجدد ظرفیت در تراکنش")
+    Rel(state_svc, avail_svc, "اعتبارسنجی بازه جدید در جابه‌جایی")
+
+    Rel(auth_svc, repos, "خواندن/نوشتن")
+    Rel(avail_svc, repos, "خواندن ظرفیت و شیفت")
+    Rel(booking_svc, repos, "تراکنش اتمیک رزرو")
+    Rel(state_svc, repos, "تراکنش وضعیت/جابه‌جایی")
+    Rel(repos, db, "SQL + SET LOCAL app.current_salon_id", "psycopg")
+

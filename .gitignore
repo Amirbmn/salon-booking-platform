@@ -12,3 +12,14 @@
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Python & Backend
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Node & Frontend
+node_modules/
+dist/
