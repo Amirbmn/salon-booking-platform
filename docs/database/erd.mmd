@@ -1,0 +1,521 @@
+erDiagram
+    salons {
+        uuid id PK
+        varchar name
+        varchar slug UK
+        text description
+        varchar phone_number
+        text address
+        text logo_url
+        varchar timezone
+        integer reminder_hours_before
+        integer default_cancellation_hours
+        integer default_reschedule_hours
+        varchar default_deposit_type
+        bigint default_deposit_value
+        integer hold_timeout_minutes
+        integer policy_version
+        text cancellation_policy_text
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    users {
+        uuid id PK
+        varchar password
+        timestamptz last_login
+        boolean is_superuser
+        varchar username UK
+        varchar phone_number UK
+        varchar full_name
+        varchar email UK
+        boolean marketing_opt_in
+        boolean is_phone_verified
+        boolean is_system_admin
+        boolean is_active
+        boolean is_staff
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    otp_codes {
+        uuid id PK
+        varchar phone_number
+        text code_hash
+        varchar purpose
+        smallint attempts_count
+        smallint max_attempts
+        timestamptz expires_at
+        timestamptz consumed_at
+        timestamptz created_at
+    }
+
+    user_sessions {
+        uuid id PK
+        uuid user_id FK
+        text refresh_token_hash UK
+        text user_agent
+        inet ip_address
+        timestamptz expires_at
+        timestamptz revoked_at
+        timestamptz created_at
+    }
+
+    audit_logs {
+        uuid id PK
+        uuid salon_id FK
+        uuid actor_user_id FK
+        varchar request_id
+        varchar action
+        varchar entity_type
+        uuid entity_id
+        jsonb old_values
+        jsonb new_values
+        inet ip_address
+        timestamptz created_at
+    }
+
+    salon_working_hours {
+        uuid id PK
+        uuid salon_id FK
+        smallint day_of_week
+        time open_time
+        time close_time
+        boolean is_closed
+    }
+
+    salon_staff {
+        uuid id PK
+        uuid salon_id FK
+        uuid user_id FK
+        varchar role
+        varchar display_name
+        text bio
+        jsonb specialties
+        text avatar_url
+        jsonb permissions
+        boolean is_bookable
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    salon_customers {
+        uuid id PK
+        uuid salon_id FK
+        uuid user_id FK
+        varchar full_name
+        varchar phone_number
+        boolean marketing_opt_in
+        timestamptz marketing_opt_in_updated_at
+        jsonb preferences
+        timestamptz data_deletion_requested_at
+        boolean is_blocked
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    customer_notes {
+        uuid id PK
+        uuid salon_id FK
+        uuid salon_customer_id FK
+        uuid author_staff_id FK
+        varchar visibility
+        text content
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    service_categories {
+        uuid id PK
+        uuid salon_id FK
+        varchar name
+        integer sort_order
+        boolean is_active
+    }
+
+    services {
+        uuid id PK
+        uuid salon_id FK
+        uuid category_id FK
+        varchar title
+        text description
+        integer base_duration_minutes
+        integer buffer_before_minutes
+        integer buffer_after_minutes
+        varchar pricing_type
+        bigint base_price
+        bigint max_price
+        text estimation_note
+        varchar deposit_type
+        bigint deposit_value
+        integer cancellation_hours_override
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    service_modifiers {
+        uuid id PK
+        uuid salon_id FK
+        uuid service_id FK
+        varchar group_name
+        varchar option_name
+        integer extra_duration_minutes
+        bigint extra_price_min
+        bigint extra_price_max
+        boolean is_active
+    }
+
+    staff_services {
+        uuid id PK
+        uuid salon_id FK
+        uuid staff_id FK
+        uuid service_id FK
+        integer custom_duration_minutes
+        bigint custom_price
+        boolean is_active
+    }
+
+    resources {
+        uuid id PK
+        uuid salon_id FK
+        varchar name
+        varchar resource_type
+        integer capacity
+        boolean is_active
+    }
+
+    service_resources {
+        uuid id PK
+        uuid salon_id FK
+        uuid service_id FK
+        uuid resource_id FK
+        integer required_quantity
+    }
+
+    staff_shifts {
+        uuid id PK
+        uuid salon_id FK
+        uuid staff_id FK
+        smallint day_of_week
+        time start_time
+        time end_time
+        time break_start_time
+        time break_end_time
+        boolean is_working
+    }
+
+    staff_time_offs {
+        uuid id PK
+        uuid salon_id FK
+        uuid staff_id FK
+        varchar block_type
+        timestamptz start_at
+        timestamptz end_at
+        text reason
+        uuid created_by_user_id FK
+        timestamptz created_at
+    }
+
+    discounts {
+        uuid id PK
+        uuid salon_id FK
+        varchar code
+        varchar title
+        varchar discount_type
+        bigint discount_value
+        bigint max_discount_amount
+        bigint min_order_amount
+        timestamptz starts_at
+        timestamptz ends_at
+        integer usage_limit
+        integer used_count
+        uuid applicable_service_id FK
+        uuid applicable_customer_id FK
+        boolean is_active
+        timestamptz created_at
+    }
+
+    appointments {
+        uuid id PK
+        uuid salon_id FK
+        uuid salon_customer_id FK
+        varchar tracking_code
+        varchar booking_channel
+        varchar status
+        varchar payment_status
+        timestamptz start_at
+        timestamptz end_at
+        timestamptz hold_expires_at
+        bigint booked_total_amount
+        uuid discount_id FK
+        bigint discount_amount
+        bigint required_deposit_amount
+        bigint final_service_amount
+        jsonb policy_snapshot
+        text customer_note
+        varchar idempotency_key
+        uuid created_by_user_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    appointment_services {
+        uuid id PK
+        uuid salon_id FK
+        uuid appointment_id FK
+        uuid service_id FK
+        uuid staff_id FK
+        smallint sequence_order
+        varchar service_title_snapshot
+        jsonb selected_modifiers_snapshot
+        integer planned_duration_minutes
+        integer buffer_before_minutes
+        integer buffer_after_minutes
+        bigint booked_price
+        bigint final_price
+        timestamptz start_at
+        timestamptz end_at
+        timestamptz block_start
+        timestamptz block_end
+        boolean is_active_slot
+        timestamptz actual_start_at
+        timestamptz actual_end_at
+        text technical_note
+    }
+
+    appointment_resource_allocations {
+        uuid id PK
+        uuid salon_id FK
+        uuid appointment_service_id FK
+        uuid resource_id FK
+        integer resource_unit_no
+        timestamptz block_start
+        timestamptz block_end
+        boolean is_active_slot
+    }
+
+    appointment_status_history {
+        uuid id PK
+        uuid salon_id FK
+        uuid appointment_id FK
+        varchar event_type
+        varchar from_status
+        varchar to_status
+        timestamptz old_start_at
+        timestamptz new_start_at
+        text reason
+        boolean is_policy_override
+        uuid changed_by_user_id FK
+        timestamptz created_at
+    }
+
+    guest_access_tokens {
+        uuid id PK
+        uuid salon_id FK
+        uuid appointment_id FK
+        text token_hash UK
+        timestamptz expires_at
+        timestamptz revoked_at
+        timestamptz created_at
+    }
+
+    transactions {
+        uuid id PK
+        uuid salon_id FK
+        uuid appointment_id FK
+        varchar transaction_type
+        varchar payment_method
+        bigint amount
+        varchar status
+        varchar gateway_name
+        varchar gateway_ref_id
+        varchar authority_code
+        varchar idempotency_key
+        uuid recorded_by_user_id FK
+        text note
+        timestamptz paid_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    reviews {
+        uuid id PK
+        uuid salon_id FK
+        uuid appointment_id FK
+        uuid appointment_service_id FK
+        uuid salon_customer_id FK
+        uuid staff_id FK
+        uuid service_id FK
+        smallint rating
+        text comment
+        varchar status
+        text flagged_reason
+        text manager_reply
+        uuid replied_by_user_id FK
+        timestamptz replied_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    notifications {
+        uuid id PK
+        uuid salon_id FK
+        uuid appointment_id FK
+        uuid salon_customer_id FK
+        varchar recipient_phone
+        varchar category
+        varchar event_type
+        varchar channel
+        jsonb payload
+        varchar status
+        smallint retry_count
+        timestamptz scheduled_at
+        timestamptz sent_at
+        text error_message
+        timestamptz created_at
+    }
+
+    django_content_type {
+        integer id PK
+        varchar app_label
+        varchar model
+    }
+
+    auth_permission {
+        integer id PK
+        varchar name
+        integer content_type_id FK
+        varchar codename
+    }
+
+    auth_group {
+        integer id PK
+        varchar name UK
+    }
+
+    auth_group_permissions {
+        bigint id PK
+        integer group_id FK
+        integer permission_id FK
+    }
+
+    users_groups {
+        bigint id PK
+        uuid user_id FK
+        integer group_id FK
+    }
+
+    users_user_permissions {
+        bigint id PK
+        uuid user_id FK
+        integer permission_id FK
+    }
+
+    django_admin_log {
+        integer id PK
+        timestamptz action_time
+        text object_id
+        varchar object_repr
+        smallint action_flag
+        text change_message
+        integer content_type_id FK
+        uuid user_id FK
+    }
+
+    django_migrations {
+        bigint id PK
+        varchar app
+        varchar name
+        timestamptz applied
+    }
+
+    django_session {
+        varchar session_key PK
+        text session_data
+        timestamptz expire_date
+    }
+
+    users ||--o{ user_sessions : "user_id"
+    users ||--o{ salon_staff : "user_id"
+    users |o--o{ salon_customers : "user_id"
+    users |o--o{ audit_logs : "actor_user_id"
+    users |o--o{ staff_time_offs : "created_by_user_id"
+    users |o--o{ appointments : "created_by_user_id"
+    users |o--o{ appointment_status_history : "changed_by_user_id"
+    users |o--o{ transactions : "recorded_by_user_id"
+    users |o--o{ reviews : "replied_by_user_id"
+    users ||--o{ users_groups : "user_id"
+    users ||--o{ users_user_permissions : "user_id"
+    users ||--o{ django_admin_log : "user_id"
+
+    salons ||--o{ salon_working_hours : "salon_id"
+    salons ||--o{ salon_staff : "salon_id"
+    salons ||--o{ salon_customers : "salon_id"
+    salons ||--o{ customer_notes : "salon_id"
+    salons ||--o{ service_categories : "salon_id"
+    salons ||--o{ services : "salon_id"
+    salons ||--o{ service_modifiers : "salon_id"
+    salons ||--o{ staff_services : "salon_id"
+    salons ||--o{ resources : "salon_id"
+    salons ||--o{ service_resources : "salon_id"
+    salons ||--o{ staff_shifts : "salon_id"
+    salons ||--o{ staff_time_offs : "salon_id"
+    salons ||--o{ discounts : "salon_id"
+    salons ||--o{ appointments : "salon_id"
+    salons ||--o{ appointment_services : "salon_id"
+    salons ||--o{ appointment_resource_allocations : "salon_id"
+    salons ||--o{ appointment_status_history : "salon_id"
+    salons ||--o{ guest_access_tokens : "salon_id"
+    salons ||--o{ transactions : "salon_id"
+    salons ||--o{ reviews : "salon_id"
+    salons ||--o{ notifications : "salon_id"
+    salons |o--o{ audit_logs : "salon_id"
+
+    salon_customers ||--o{ customer_notes : "salon_customer_id"
+    salon_customers |o--o{ discounts : "applicable_customer_id"
+    salon_customers ||--o{ appointments : "salon_customer_id"
+    salon_customers ||--o{ reviews : "salon_customer_id"
+    salon_customers |o--o{ notifications : "salon_customer_id"
+
+    salon_staff ||--o{ customer_notes : "author_staff_id"
+    salon_staff ||--o{ staff_services : "staff_id"
+    salon_staff ||--o{ staff_shifts : "staff_id"
+    salon_staff |o--o{ staff_time_offs : "staff_id"
+    salon_staff ||--o{ appointment_services : "staff_id"
+    salon_staff ||--o{ reviews : "staff_id"
+
+    service_categories |o--o{ services : "category_id"
+
+    services ||--o{ service_modifiers : "service_id"
+    services ||--o{ staff_services : "service_id"
+    services ||--o{ service_resources : "service_id"
+    services |o--o{ discounts : "applicable_service_id"
+    services ||--o{ appointment_services : "service_id"
+    services ||--o{ reviews : "service_id"
+
+    resources ||--o{ service_resources : "resource_id"
+    resources ||--o{ appointment_resource_allocations : "resource_id"
+
+    discounts |o--o{ appointments : "discount_id"
+
+    appointments ||--o{ appointment_services : "appointment_id"
+    appointments ||--o{ appointment_status_history : "appointment_id"
+    appointments ||--o{ guest_access_tokens : "appointment_id"
+    appointments ||--o{ transactions : "appointment_id"
+    appointments ||--o{ reviews : "appointment_id"
+    appointments |o--o{ notifications : "appointment_id"
+
+    appointment_services ||--o{ appointment_resource_allocations : "appointment_service_id"
+    appointment_services ||--o{ reviews : "appointment_service_id"
+
+    django_content_type ||--o{ auth_permission : "content_type_id"
+    django_content_type |o--o{ django_admin_log : "content_type_id"
+
+    auth_group ||--o{ auth_group_permissions : "group_id"
+    auth_group ||--o{ users_groups : "group_id"
+
+    auth_permission ||--o{ auth_group_permissions : "permission_id"
+    auth_permission ||--o{ users_user_permissions : "permission_id"

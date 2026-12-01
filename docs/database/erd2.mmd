@@ -1,0 +1,86 @@
+erDiagram
+    otp_codes
+    django_migrations
+    django_session
+
+    users ||--o{ user_sessions : "user_id"
+    users ||--o{ salon_staff : "user_id"
+    users |o--o{ salon_customers : "user_id"
+    users |o--o{ audit_logs : "actor_user_id"
+    users |o--o{ staff_time_offs : "created_by_user_id"
+    users |o--o{ appointments : "created_by_user_id"
+    users |o--o{ appointment_status_history : "changed_by_user_id"
+    users |o--o{ transactions : "recorded_by_user_id"
+    users |o--o{ reviews : "replied_by_user_id"
+    users ||--o{ users_groups : "user_id"
+    users ||--o{ users_user_permissions : "user_id"
+    users ||--o{ django_admin_log : "user_id"
+
+    salons ||--o{ salon_working_hours : "salon_id"
+    salons ||--o{ salon_staff : "salon_id"
+    salons ||--o{ salon_customers : "salon_id"
+    salons ||--o{ customer_notes : "salon_id"
+    salons ||--o{ service_categories : "salon_id"
+    salons ||--o{ services : "salon_id"
+    salons ||--o{ service_modifiers : "salon_id"
+    salons ||--o{ staff_services : "salon_id"
+    salons ||--o{ resources : "salon_id"
+    salons ||--o{ service_resources : "salon_id"
+    salons ||--o{ staff_shifts : "salon_id"
+    salons ||--o{ staff_time_offs : "salon_id"
+    salons ||--o{ discounts : "salon_id"
+    salons ||--o{ appointments : "salon_id"
+    salons ||--o{ appointment_services : "salon_id"
+    salons ||--o{ appointment_resource_allocations : "salon_id"
+    salons ||--o{ appointment_status_history : "salon_id"
+    salons ||--o{ guest_access_tokens : "salon_id"
+    salons ||--o{ transactions : "salon_id"
+    salons ||--o{ reviews : "salon_id"
+    salons ||--o{ notifications : "salon_id"
+    salons |o--o{ audit_logs : "salon_id"
+
+    salon_customers ||--o{ customer_notes : "salon_customer_id"
+    salon_customers |o--o{ discounts : "applicable_customer_id"
+    salon_customers ||--o{ appointments : "salon_customer_id"
+    salon_customers ||--o{ reviews : "salon_customer_id"
+    salon_customers |o--o{ notifications : "salon_customer_id"
+
+    salon_staff ||--o{ customer_notes : "author_staff_id"
+    salon_staff ||--o{ staff_services : "staff_id"
+    salon_staff ||--o{ staff_shifts : "staff_id"
+    salon_staff |o--o{ staff_time_offs : "staff_id"
+    salon_staff ||--o{ appointment_services : "staff_id"
+    salon_staff ||--o{ reviews : "staff_id"
+
+    service_categories |o--o{ services : "category_id"
+
+    services ||--o{ service_modifiers : "service_id"
+    services ||--o{ staff_services : "service_id"
+    services ||--o{ service_resources : "service_id"
+    services |o--o{ discounts : "applicable_service_id"
+    services ||--o{ appointment_services : "service_id"
+    services ||--o{ reviews : "service_id"
+
+    resources ||--o{ service_resources : "resource_id"
+    resources ||--o{ appointment_resource_allocations : "resource_id"
+
+    discounts |o--o{ appointments : "discount_id"
+
+    appointments ||--o{ appointment_services : "appointment_id"
+    appointments ||--o{ appointment_status_history : "appointment_id"
+    appointments ||--o{ guest_access_tokens : "appointment_id"
+    appointments ||--o{ transactions : "appointment_id"
+    appointments ||--o{ reviews : "appointment_id"
+    appointments |o--o{ notifications : "appointment_id"
+
+    appointment_services ||--o{ appointment_resource_allocations : "appointment_service_id"
+    appointment_services ||--o{ reviews : "appointment_service_id"
+
+    django_content_type ||--o{ auth_permission : "content_type_id"
+    django_content_type |o--o{ django_admin_log : "content_type_id"
+
+    auth_group ||--o{ auth_group_permissions : "group_id"
+    auth_group ||--o{ users_groups : "group_id"
+
+    auth_permission ||--o{ auth_group_permissions : "permission_id"
+    auth_permission ||--o{ users_user_permissions : "permission_id"
