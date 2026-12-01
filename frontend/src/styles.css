@@ -1,0 +1,242 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block, above @theme and the rest of the file.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-gold: var(--gold);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --font-sans: "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Vazirmatn", ui-serif, serif;
+  --shadow-soft: var(--shadow-soft);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 0.375rem;
+  --background: oklch(0.978 0.01 80);
+  --foreground: oklch(0.24 0.012 30);
+  --card: oklch(0.992 0.005 80);
+  --card-foreground: oklch(0.24 0.012 30);
+  --popover: oklch(0.995 0.004 80);
+  --popover-foreground: oklch(0.24 0.012 30);
+  --primary: oklch(0.36 0.095 355);
+  --primary-foreground: oklch(0.98 0.01 80);
+  --secondary: oklch(0.9 0.03 15);
+  --secondary-foreground: oklch(0.32 0.07 355);
+  --muted: oklch(0.948 0.012 70);
+  --muted-foreground: oklch(0.5 0.015 40);
+  --accent: oklch(0.93 0.035 80);
+  --accent-foreground: oklch(0.36 0.06 60);
+  --gold: oklch(0.7 0.09 75);
+  --success: oklch(0.55 0.08 155);
+  --success-foreground: oklch(0.98 0.01 80);
+  --warning: oklch(0.72 0.12 70);
+  --destructive: oklch(0.55 0.17 25);
+  --destructive-foreground: oklch(0.98 0.01 80);
+  --border: oklch(0.9 0.014 60);
+  --input: oklch(0.88 0.016 60);
+  --ring: oklch(0.55 0.09 355);
+  --chart-1: oklch(0.36 0.095 355);
+  --chart-2: oklch(0.7 0.09 75);
+  --chart-3: oklch(0.72 0.06 15);
+  --chart-4: oklch(0.55 0.04 40);
+  --chart-5: oklch(0.85 0.03 15);
+  --sidebar: oklch(0.965 0.012 75);
+  --sidebar-foreground: oklch(0.24 0.012 30);
+  --sidebar-primary: oklch(0.36 0.095 355);
+  --sidebar-primary-foreground: oklch(0.98 0.01 80);
+  --sidebar-accent: oklch(0.92 0.025 20);
+  --sidebar-accent-foreground: oklch(0.32 0.07 355);
+  --sidebar-border: oklch(0.9 0.014 60);
+  --sidebar-ring: oklch(0.55 0.09 355);
+  --shadow-soft: 0 1px 2px oklch(0.3 0.03 30 / 0.04), 0 8px 24px -12px oklch(0.3 0.05 355 / 0.12);
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@utility eyebrow {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--color-muted-foreground);
+}
+@utility hairline {
+  background-image: linear-gradient(to left, transparent, var(--color-gold), transparent);
+  height: 1px;
+}
+
+@layer components {
+  .salon-shell {
+    min-height: 100vh;
+    background: var(--color-background);
+    overflow-x: clip;
+    touch-action: pan-y;
+  }
+  .salon-sidebar {
+    position: fixed;
+    inset-block: 0;
+    right: 0;
+    z-index: 50;
+    width: 17rem;
+    overflow-y: auto;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-sidebar);
+    transform: translateX(100%);
+    will-change: transform;
+    touch-action: pan-y;
+  }
+  .sidebar-bottom {
+    padding: 1.5rem 1.25rem;
+    margin-top: 1.5rem;
+  }
+  .mobile-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: oklch(0.18 0.02 30 / 0.36);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    pointer-events: none;
+    will-change: opacity;
+  }
+  .salon-main {
+    min-width: 0;
+    padding-bottom: 4.5rem;
+    will-change: transform;
+  }
+  .salon-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    height: 4.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 1rem;
+    border-bottom: 1px solid var(--color-border);
+    background: oklch(0.978 0.01 80 / 0.9);
+    backdrop-filter: blur(12px);
+  }
+  .salon-content {
+    width: 100%;
+    max-width: 82rem;
+    margin: auto;
+    padding: 2rem 1rem 3rem;
+  }
+  .mobile-bottom {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-top: 1px solid var(--color-border);
+    background: var(--color-card);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .notification-dot {
+    position: absolute;
+    top: 0.55rem;
+    left: 0.6rem;
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 999px;
+    background: var(--color-gold);
+  }
+  .editorial-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .slot-active {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    border-color: var(--color-primary);
+  }
+  @media (min-width: 1024px) {
+    .salon-sidebar {
+      transform: translateX(0) !important;
+    }
+    .mobile-scrim {
+      display: none !important;
+    }
+    .salon-main {
+      margin-right: 17rem;
+      padding-bottom: 0;
+      transform: none !important;
+    }
+    .salon-topbar {
+      padding: 0 2rem;
+    }
+    .salon-content {
+      padding: 2.75rem 2rem 4rem;
+    }
+    .mobile-bottom {
+      display: none;
+    }
+  }
+}
