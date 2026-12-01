@@ -12,9 +12,15 @@ export function BrandMark({ className = "size-8" }: { className?: string }) {
   );
 }
 
-export function Brand({ to }: { to?: "/" | "/admin" | "/login" }) {
+export function Brand({ to }: { to?: "/" | "/admin" | "/login" | "/stylist" }) {
   const { session } = useSession();
-  const target = to ?? (session?.user.role === "admin" ? "/admin" : "/");
+  const target =
+    to ??
+    (session?.user.role === "admin"
+      ? "/admin"
+      : session?.user.role === "stylist"
+        ? "/stylist"
+        : "/");
 
   return (
     <Link to={target} className="flex items-center gap-2.5">

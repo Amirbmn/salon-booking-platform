@@ -1,0 +1,58 @@
+@startuml C4_Component_Frontend
+!include <C4/C4_Component>
+
+LAYOUT_TOP_DOWN()
+skinparam nodesep 45
+skinparam ranksep 65
+
+title نمودار سطح ۳ مدل C4 (Component Diagram) - اجزای داخلی Web Front-end (معماری لایه‌ای)
+
+Person(users, "کاربران سامانه", "مشتری، آرایشگر، مدیر و پذیرش")
+Container(api, "Back-end REST API", "Django 5 + DRF", "سرویس‌های احراز هویت، رزرو\nو مدیریت چندسالن")
+
+Container_Boundary(spa_boundary, "Web Front-end Application (React 19 + TypeScript)") {
+
+    Boundary(fe_presentation, "لایه ۱: ارائه، مسیریابی و رابط کاربری") {
+        Component(router_shell, "TanStack Router & RTL Shell", "src/routes/* , shell.tsx", "مسیریابی صفحات عمومی و پنل‌ها\nکنترل دسترسی و چیدمان راست‌به‌چپ")
+        Component(admin_ui, "Manager, Reception & Stylist UI", "components/salon/admin/*", "داشبورد آمار، مدیریت نوبت و پذیرش\nمدیریت خدمات، شیفت، مشتری و تخفیف")
+        Component(customer_ui, "Customer & Booking Flow UI", "booking-flow, customer.tsx, appointment-detail", "نمایش خدمات و جریان رزرو\nتقویم شمسی، پیگیری نوبت و ثبت نظر")
+        Component(auth_ui, "Authentication UI", "auth-pages.tsx (login / signup)", "فرم‌های ورود با رمز عبور\nورود با کد یک‌بارمصرف و ثبت‌نام")
+        Component(ui_kit, "Shared UI Kit & Jalali Helpers", "components/ui/*, lib/format.ts, lib/booking.ts", "اجزای پایه رابط کاربری\nتبدیل تاریخ شمسی و محاسبه قیمت")
+    }
+
+    Boundary(fe_state, "لایه ۲: مدیریت وضعیت و اعتبارسنجی") {
+        Component(query_cache, "TanStack Query Cache Layer", "lib/salon-queries.ts", "مدیریت کش و واکشی خودکار\nداده‌های سالن، نوبت‌ها و گزارش‌ها")
+        Component(form_session, "Forms (Zod) & Session Manager", "react-hook-form, zod, lib/session.ts", "اعتبارسنجی ورودی فرم‌ها\nمدیریت نشست و ذخیره توکن")
+    }
+
+    Boundary(fe_integration, "لایه ۳: ارتباط با سرویس‌های سرور") {
+        Component(api_services, "Domain API Service Modules", "lib/api/index.ts", "ماژول‌های تفکیک‌شده سرویس\nاحراز هویت، رزرو، سالن و گزارش")
+        Component(http_client, "HTTP Client & Mock Fallback", "lib/api/client.ts, mock-db.ts", "ارسال درخواست و تزریق توکن\nنگاشت خطای فارسی و حالت آزمایشی")
+    }
+}
+
+Lay_R(admin_ui, customer_ui)
+Lay_R(customer_ui, auth_ui)
+Lay_R(query_cache, form_session)
+
+Rel(users, router_shell, "مشاهده و تعامل در مرورگر", "HTTPS")
+Rel(router_shell, admin_ui, "نمایش پنل مدیریت، پذیرش و آرایشگر")
+Rel(router_shell, customer_ui, "نمایش صفحات مشتری و رزرو")
+Rel(router_shell, auth_ui, "نمایش صفحات ورود و ثبت‌نام")
+
+Rel(admin_ui, ui_kit, "استفاده از جدول، نمودار و اجزای پایه")
+Rel(customer_ui, ui_kit, "استفاده از اجزای پایه و تقویم شمسی")
+Rel(auth_ui, ui_kit, "استفاده از فرم و ورودی کد تایید")
+
+Rel(admin_ui, query_cache, "خواندن و تغییر داده‌های مدیریتی")
+Rel(customer_ui, query_cache, "خواندن و ثبت نوبت و اطلاعات سالن")
+Rel(customer_ui, form_session, "اعتبارسنجی فرم رزرو و مهمان")
+Rel(auth_ui, form_session, "اعتبارسنجی ورود و ذخیره نشست")
+
+Rel(query_cache, api_services, "فراخوانی متدهای دامنه")
+Rel(form_session, api_services, "ارسال درخواست ورود و ثبت‌نام")
+Rel(api_services, http_client, "اجرای درخواست شبکه یا حالت آزمایشی")
+Rel(http_client, api, "فراخوانی سرویس‌های سمت سرور", "HTTPS / JSON / JWT")
+
+SHOW_LEGEND()
+@enduml

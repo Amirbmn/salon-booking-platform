@@ -1,0 +1,85 @@
+@startuml C4_Component_Backend
+!include <C4/C4_Component>
+
+LAYOUT_TOP_DOWN()
+skinparam nodesep 45
+skinparam ranksep 65
+
+title نمودار سطح ۳ مدل C4 (Component Diagram) - اجزای داخلی Back-end REST API (معماری لایه‌ای)
+
+Container(spa, "Web Front-end Application", "React 19 / TanStack", "کلاینت وب و رابط کاربری")
+ContainerDb(db, "Relational Database", "PostgreSQL 15+ / SQLite", "جداول کاربران، سالن‌ها،\nنوبت‌ها، تراکنش‌ها و ممیزی")
+System_Ext(sms_adapter, "Notification / SMS Gateway", "رابط ارسال پیامک و اعلان\nارسال کد تایید یک‌بارمصرف\nو اعلان‌های عملیاتی نوبت")
+
+Container_Boundary(api_boundary, "Back-end REST API (Django 5 + DRF - Layered Architecture)") {
+
+    Boundary(layer_presentation, "لایه ۱: ارائه، امنیت و کنترل دسترسی") {
+        Component(req_mw, "Middleware & Exception Handler", "common.middleware / exceptions / responses", "تولید شناسه یکتای درخواست\nمدیریت خطا و قالب پاسخ فارسی")
+        Component(auth_guard, "JWT Auth & RBAC Permissions", "accounts.authentication / permissions", "اعتبارسنجی توکن نشست و مهمان\nبررسی نقش و جداسازی سالن‌ها")
+        Component(auth_views, "Auth API Views & Serializers", "accounts.views / serializers", "ثبت‌نام، ورود، تمدید نشست\nخروج، پروفایل و تایید پیامکی")
+        Component(booking_views, "Booking & Availability Views", "bookings.views / serializers", "محاسبه ظرفیت، رزرو آنلاین و حضوری\nپیگیری مهمان، لغو، جابه‌جایی و تراکنش")
+        Component(salon_views, "Salon Management Views", "salons.views / serializers", "مدیریت سالن، خدمات، شیفت و منابع\nتخفیف، مشتریان، نظرات و گزارش‌ها")
+    }
+
+    Boundary(layer_service, "لایه ۲: منطق کسب‌وکار و سرویس‌ها") {
+        Component(common_utils, "Jalali & Security Utilities", "common.jalali / common.validators", "تبدیل تاریخ شمسی و ساعت ایران\nنرمال‌سازی موبایل و هش توکن‌ها")
+        Component(auth_svc, "AuthService", "accounts.services", "تولید و بررسی کد یک‌بارمصرف\nهش رمز، صدور توکن و ثبت ممیزی")
+        Component(state_svc, "AppointmentStateService", "bookings.services.lifecycle", "ماشین وضعیت نوبت و قوانین مهلت لغو\nجابه‌جایی اتمیک و استثنای مدیر")
+        Component(avail_svc, "AvailabilityService", "bookings.services.availability", "محاسبه بازه آزاد با شیفت و استراحت\nبافر خدمت، منابع و اولین آرایشگر")
+        Component(booking_svc, "BookingService", "bookings.services.booking", "ثبت اتمیک چندخدمتی و کلید یکتایی\nتخفیف، بیعانه و اعلان عملیاتی")
+    }
+
+    Boundary(layer_data, "لایه ۳: دسترسی به داده و مدل‌ها") {
+        Component(acc_models, "Accounts ORM Models", "accounts.models (Django ORM)", "مدل‌های کاربر، کد تایید\nنشست‌های فعال و سوابق ممیزی")
+        Component(book_models, "Bookings ORM Models", "bookings.models (Django ORM)", "مدل‌های نوبت، خدمات نوبت،\nتخصیص منبع، تاریخچه و تراکنش")
+        Component(salon_models, "Salons ORM Models", "salons.models (Django ORM)", "مدل‌های سالن، پرسنل، شیفت، مرخصی\nخدمت، منبع، مشتری، تخفیف و نظر")
+    }
+}
+
+' چیدمان ستونی منظم برای جلوگیری از تداخل خطوط روی عنوان لایه‌ها
+Lay_R(auth_views, booking_views)
+Lay_R(booking_views, salon_views)
+Lay_R(common_utils, auth_svc)
+Lay_R(auth_svc, state_svc)
+Lay_R(state_svc, avail_svc)
+Lay_R(avail_svc, booking_svc)
+Lay_R(acc_models, book_models)
+Lay_R(book_models, salon_models)
+
+' جریان لایه ارائه
+Rel(spa, req_mw, "ارسال درخواست‌های سرویس", "HTTPS / JSON")
+Rel(req_mw, auth_guard, "احراز هویت و کنترل دسترسی")
+Rel(auth_guard, auth_views, "هدایت مسیرهای احراز هویت")
+Rel(auth_guard, booking_views, "هدایت مسیرهای رزرو و ظرفیت")
+Rel(auth_guard, salon_views, "هدایت مسیرهای مدیریت سالن")
+
+' لایه ارائه به لایه سرویس (و مسیر مستقیم مدیریت سالن در ستون سمت راست)
+Rel(auth_views, auth_svc, "عملیات ورود، ثبت‌نام و نشست")
+Rel(booking_views, state_svc, "لغو، جابه‌جایی و تغییر وضعیت")
+Rel(booking_views, avail_svc, "درخواست بازه‌های آزاد شمسی")
+Rel(booking_views, booking_svc, "ثبت رزرو آنلاین و حضوری")
+Rel(salon_views, salon_models, "مدیریت سالن، خدمات، شیفت و گزارش")
+
+' تعاملات درون لایه سرویس
+Rel(state_svc, avail_svc, "بررسی بازه جدید در جابه‌جایی")
+Rel(booking_svc, avail_svc, "اعتبارسنجی مجدد ظرفیت")
+Rel(auth_svc, common_utils, "تولید توکن و کد تایید")
+Rel(avail_svc, common_utils, "تبدیل تاریخ شمسی و بازه روز")
+
+' لایه سرویس به لایه دسترسی به داده
+Rel(auth_svc, acc_models, "خواندن و ثبت کاربر، نشست و ممیزی")
+Rel(state_svc, acc_models, "ثبت رویداد در تاریخچه ممیزی")
+Rel(state_svc, book_models, "تغییر وضعیت و تجدید تخصیص")
+Rel(avail_svc, book_models, "بررسی تداخل نوبت و منابع")
+Rel(avail_svc, salon_models, "خواندن شیفت، مرخصی و خدمات")
+Rel(booking_svc, book_models, "ذخیره اتمیک نوبت و تخصیص منبع")
+Rel(booking_svc, salon_models, "مصرف تخفیف و ثبت صف اعلان")
+
+' لایه دسترسی به داده به پایگاه داده و سرویس پیامک از کنار لایه ۲
+Rel(acc_models, db, "اجرای کوئری و تراکنش", "Django ORM")
+Rel(book_models, db, "تراکنش اتمیک رزرو", "Django ORM")
+Rel(salon_models, db, "اجرای کوئری و تراکنش", "Django ORM")
+Rel_L(auth_svc, sms_adapter, "ارسال کد تایید یک‌بارمصرف", "Adapter")
+
+SHOW_LEGEND()
+@enduml

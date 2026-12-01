@@ -1,0 +1,26 @@
+@startuml C4_Container
+!include <C4/C4_Container>
+
+LAYOUT_TOP_DOWN()
+skinparam nodesep 45
+skinparam ranksep 60
+
+title نمودار سطح ۲ مدل C4 (Container Diagram) - سامانه رزرو و مدیریت آرایشگاه زنانه
+
+Person(users, "کاربران سامانه", "مشتری ثبت‌نام‌شده و مهمان\nآرایشگر، مدیر سالن و پذیرش")
+
+System_Boundary(salon_platform, "سامانه رزرو و مدیریت آرایشگاه زنانه") {
+    Container(spa, "Web Front-end Application", "React 19, TypeScript, Vite, TanStack, Tailwind", "رابط کاربری وب موبایل‌محور\nراست‌به‌چپ با تقویم شمسی\nجریان رزرو مشتری و پنل آرایشگر\nداشبورد مدیریت و پذیرش")
+    Container(api, "Back-end REST API", "Python, Django 5, DRF (Layered Architecture)", "پیاده‌سازی معماری لایه‌ای سه‌بخشی\nلایه ارائه و امنیت نقش‌محور\nلایه منطق رزرو اتمیک و ظرفیت\nلایه دسترسی به داده و ممیزی")
+    ContainerDb(db, "Relational Database", "PostgreSQL 15+ (btree_gist, RLS) / SQLite", "ذخیره‌سازی داده‌های چندسالن\nقیدهای ضدتداخل رزرو و ممیزی\nتاریخچه وضعیت نوبت و تراکنش‌ها")
+}
+
+System_Ext(sms_adapter, "Notification / SMS Gateway", "رابط انعطاف‌پذیر اعلان و پیامک\nصف اعلان‌ها در پایگاه داده\nارسال کد تایید و اعلان نوبت")
+
+Rel(users, spa, "تعامل با سامانه از طریق مرورگر", "HTTPS")
+Rel(spa, api, "فراخوانی سرویس‌ها و احراز هویت", "HTTPS / JSON / JWT")
+Rel(api, db, "اجرای کوئری و تراکنش اتمیک", "Django ORM / PostgreSQL / SQLite")
+Rel(api, sms_adapter, "ثبت در صف و ارسال پیامک نوبت", "Internal Adapter / HTTPS")
+
+SHOW_LEGEND()
+@enduml

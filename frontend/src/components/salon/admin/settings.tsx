@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { auditLogsQuery, notificationsQuery, salonQuery } from "@/lib/salon-queries";
-import { salonApi } from "@/lib/api";
+import { auditApi, salonApi } from "@/lib/api";
 import { dateLong, time, toFa, WEEKDAYS } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { SalonProfile, SalonWorkingHour } from "@/lib/types";
@@ -88,6 +88,19 @@ export function AdminSettings() {
       void qc.invalidateQueries({ queryKey: ["salon"] });
       void qc.invalidateQueries({ queryKey: ["audit-logs"] });
       toast.success("سیاست‌های سالن بدون نیاز به تغییر کد به‌روزرسانی شد (NFR-30).");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const remindersMut = useMutation({
+    mutationFn: () => auditApi.processReminders(),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+      toast.success(
+        res.queuedReminders > 0
+          ? `${toFa(res.queuedReminders)} یادآور نوبت در صف ارسال قرار گرفت.`
+          : "یادآور جدیدی در این بازه زمانی یافت نشد.",
+      );
     },
     onError: (e) => toast.error(e.message),
   });
@@ -340,7 +353,24 @@ export function AdminSettings() {
         <TabsContent value="audit" className="grid gap-6 lg:grid-cols-2">
           <Panel
             title="اعلان‌های عملیاتی نوبت‌ها (FR-047, FR-048)"
-            action={<Bell className="size-4 text-gold" />}
+            action={
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={remindersMut.isPending}
+                  onClick={() => remindersMut.mutate()}
+                >
+                  {remindersMut.isPending ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Bell className="size-3.5" />
+                  )}
+                  ثبت یادآورهای نزدیک
+                </Button>
+              </div>
+            }
           >
             <div className="space-y-3 text-xs">
               {notifications.map((n) => (

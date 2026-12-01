@@ -17,6 +17,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as StylistRouteImport } from './routes/stylist'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAppointmentsRouteImport } from './routes/admin.appointments'
 import { Route as AdminCustomersRouteImport } from './routes/admin.customers'
@@ -26,6 +27,9 @@ import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AppointmentsIndexRouteImport } from './routes/appointments.index'
 import { Route as AppointmentsIdRouteImport } from './routes/appointments.$id'
+import { Route as StylistIndexRouteImport } from './routes/stylist.index'
+import { Route as StylistReviewsRouteImport } from './routes/stylist.reviews'
+import { Route as StylistScheduleRouteImport } from './routes/stylist.schedule'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -65,6 +69,11 @@ const ServicesRoute = ServicesRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StylistRoute = StylistRouteImport.update({
+  id: '/stylist',
+  path: '/stylist',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -112,6 +121,21 @@ const AppointmentsIdRoute = AppointmentsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => AppointmentsRoute,
 } as any)
+const StylistIndexRoute = StylistIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => StylistRoute,
+} as any)
+const StylistReviewsRoute = StylistReviewsRouteImport.update({
+  id: '/reviews',
+  path: '/reviews',
+  getParentRoute: () => StylistRoute,
+} as any)
+const StylistScheduleRoute = StylistScheduleRouteImport.update({
+  id: '/schedule',
+  path: '/schedule',
+  getParentRoute: () => StylistRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -122,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/services': typeof ServicesRoute
   '/signup': typeof SignupRoute
+  '/stylist': typeof StylistRouteWithChildren
   '/admin/appointments': typeof AdminAppointmentsRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/discounts': typeof AdminDiscountsRoute
@@ -129,8 +154,11 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/staff': typeof AdminStaffRoute
   '/appointments/$id': typeof AppointmentsIdRoute
+  '/stylist/reviews': typeof StylistReviewsRoute
+  '/stylist/schedule': typeof StylistScheduleRoute
   '/admin/': typeof AdminIndexRoute
   '/appointments/': typeof AppointmentsIndexRoute
+  '/stylist/': typeof StylistIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -146,8 +174,11 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/staff': typeof AdminStaffRoute
   '/appointments/$id': typeof AppointmentsIdRoute
+  '/stylist/reviews': typeof StylistReviewsRoute
+  '/stylist/schedule': typeof StylistScheduleRoute
   '/admin': typeof AdminIndexRoute
   '/appointments': typeof AppointmentsIndexRoute
+  '/stylist': typeof StylistIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -159,6 +190,7 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/services': typeof ServicesRoute
   '/signup': typeof SignupRoute
+  '/stylist': typeof StylistRouteWithChildren
   '/admin/appointments': typeof AdminAppointmentsRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/discounts': typeof AdminDiscountsRoute
@@ -166,8 +198,11 @@ export interface FileRoutesById {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/staff': typeof AdminStaffRoute
   '/appointments/$id': typeof AppointmentsIdRoute
+  '/stylist/reviews': typeof StylistReviewsRoute
+  '/stylist/schedule': typeof StylistScheduleRoute
   '/admin/': typeof AdminIndexRoute
   '/appointments/': typeof AppointmentsIndexRoute
+  '/stylist/': typeof StylistIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -180,6 +215,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/services'
     | '/signup'
+    | '/stylist'
     | '/admin/appointments'
     | '/admin/customers'
     | '/admin/discounts'
@@ -187,8 +223,11 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/staff'
     | '/appointments/$id'
+    | '/stylist/reviews'
+    | '/stylist/schedule'
     | '/admin/'
     | '/appointments/'
+    | '/stylist/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -204,8 +243,11 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/staff'
     | '/appointments/$id'
+    | '/stylist/reviews'
+    | '/stylist/schedule'
     | '/admin'
     | '/appointments'
+    | '/stylist'
   id:
     | '__root__'
     | '/'
@@ -216,6 +258,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/services'
     | '/signup'
+    | '/stylist'
     | '/admin/appointments'
     | '/admin/customers'
     | '/admin/discounts'
@@ -223,8 +266,11 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/staff'
     | '/appointments/$id'
+    | '/stylist/reviews'
+    | '/stylist/schedule'
     | '/admin/'
     | '/appointments/'
+    | '/stylist/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -236,6 +282,7 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   ServicesRoute: typeof ServicesRoute
   SignupRoute: typeof SignupRoute
+  StylistRoute: typeof StylistRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -294,6 +341,13 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stylist': {
+      id: '/stylist'
+      path: '/stylist'
+      fullPath: '/stylist'
+      preLoaderRoute: typeof StylistRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -359,6 +413,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppointmentsIdRouteImport
       parentRoute: typeof AppointmentsRoute
     }
+    '/stylist/': {
+      id: '/stylist/'
+      path: '/'
+      fullPath: '/stylist/'
+      preLoaderRoute: typeof StylistIndexRouteImport
+      parentRoute: typeof StylistRoute
+    }
+    '/stylist/reviews': {
+      id: '/stylist/reviews'
+      path: '/reviews'
+      fullPath: '/stylist/reviews'
+      preLoaderRoute: typeof StylistReviewsRouteImport
+      parentRoute: typeof StylistRoute
+    }
+    '/stylist/schedule': {
+      id: '/stylist/schedule'
+      path: '/schedule'
+      fullPath: '/stylist/schedule'
+      preLoaderRoute: typeof StylistScheduleRouteImport
+      parentRoute: typeof StylistRoute
+    }
   }
 }
 
@@ -398,6 +473,21 @@ const AppointmentsRouteWithChildren = AppointmentsRoute._addFileChildren(
   AppointmentsRouteChildren,
 )
 
+interface StylistRouteChildren {
+  StylistReviewsRoute: typeof StylistReviewsRoute
+  StylistScheduleRoute: typeof StylistScheduleRoute
+  StylistIndexRoute: typeof StylistIndexRoute
+}
+
+const StylistRouteChildren: StylistRouteChildren = {
+  StylistReviewsRoute: StylistReviewsRoute,
+  StylistScheduleRoute: StylistScheduleRoute,
+  StylistIndexRoute: StylistIndexRoute,
+}
+
+const StylistRouteWithChildren =
+  StylistRoute._addFileChildren(StylistRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
@@ -407,6 +497,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   ServicesRoute: ServicesRoute,
   SignupRoute: SignupRoute,
+  StylistRoute: StylistRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { routeTree } from "@/routeTree.gen";
 import { resolveSwipeTarget } from "@/hooks/use-telegram-drawer";
 import { calculateSelectionTotals, canModify, findShiftConflicts } from "@/lib/booking";
-import { authApi } from "@/lib/api";
+import { aiApi, appointmentApi, authApi } from "@/lib/api";
 import { getDb } from "@/lib/api/mock-db";
 
 describe("App routing v1.0", () => {
@@ -21,6 +21,9 @@ describe("App routing v1.0", () => {
     "/appointments",
     "/appointments/a1",
     "/profile",
+    "/stylist",
+    "/stylist/schedule",
+    "/stylist/reviews",
     "/admin",
     "/admin/appointments",
     "/admin/services",
@@ -78,6 +81,53 @@ describe("Auth & Role Login (Mock v1.0)", () => {
       password: "Password123",
     });
     expect(logged.user.name).toBe("زهرا احمدی");
+  });
+
+  it("logs in stylist with username/password and supports OTP request + verify without SMS", async () => {
+    const stylistSession = await authApi.login({
+      role: "stylist",
+      username: "stylist",
+      password: "stylist1234",
+    });
+    expect(stylistSession.user.role).toBe("stylist");
+    expect(stylistSession.user.staffId).toBeTruthy();
+
+    const otpReq = await authApi.requestOtp({ phone: "09121112233", purpose: "login" });
+    expect(otpReq.devOtpCode).toMatch(/^\d{6}$/);
+
+    const otpSess = await authApi.verifyOtp({
+      role: "customer",
+      phone: "09121112233",
+      code: otpReq.devOtpCode!,
+      purpose: "login",
+    });
+    expect(otpSess.user.phone).toBe("09121112233");
+  });
+
+  it("exposes AI unavailable placeholders and simulated deposit gateway in mock mode", async () => {
+    await expect(aiApi.detectServices("رنگ و کوتاهی")).rejects.toThrow(
+      "این قابلیت هنوز در دسترس نیست",
+    );
+    await expect(aiApi.estimate(["s1"])).rejects.toThrow("این قابلیت هنوز در دسترس نیست");
+    await expect(aiApi.customerSummary("c1")).rejects.toThrow("این قابلیت هنوز در دسترس نیست");
+    await expect(aiApi.campaignDraft("opted_in", "تخفیف")).rejects.toThrow(
+      "این قابلیت هنوز در دسترس نیست",
+    );
+
+    const created = await appointmentApi.create({
+      customerName: "مشتری پرداخت",
+      customerPhone: "09128887766",
+      stylistId: "st1",
+      start: new Date(Date.now() + 48 * 3600000).toISOString(),
+      serviceIds: ["s3"],
+      acceptedPolicy: true,
+      source: "online",
+    });
+    expect(created.requiredDepositAmount).toBeGreaterThan(0);
+    const init = await appointmentApi.initiateDepositPayment(created.id);
+    expect(init.authorityCode).toBeTruthy();
+    const paid = await appointmentApi.verifyDepositPayment(created.id, init.authorityCode, true);
+    expect(paid.paidAmount).toBeGreaterThanOrEqual(init.amount);
   });
 });
 

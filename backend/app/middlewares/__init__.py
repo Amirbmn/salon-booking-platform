@@ -1,2 +1,0 @@
-"""Middlewares and dependency injection."""
-

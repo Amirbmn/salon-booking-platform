@@ -293,11 +293,17 @@ function AppointmentActionDrawer({
         ...(Number(actualMin) ? { actualDurationMin: Number(actualMin) } : {}),
         ...(techNote.trim() ? { technicalNote: techNote.trim() } : {}),
         finalServiceAmount: Number(finalAmount) || a.totalPrice,
+        finalPrice: Number(finalAmount) || a.totalPrice,
         reason: `تغییر وضعیت توسط ${actorName}`,
         actorName,
       }),
-    onSuccess: () => {
-      toast.success("وضعیت نوبت به‌روزرسانی شد.");
+    onSuccess: (updated) => {
+      const shiftedCount = updated.rearrangedAppointments?.length ?? 0;
+      toast.success(
+        shiftedCount > 0
+          ? `وضعیت نوبت به‌روزرسانی و ${toFa(shiftedCount)} نوبت بعدی مرتب‌سازی شد.`
+          : "وضعیت نوبت به‌روزرسانی شد.",
+      );
       onDone();
     },
     onError: (e) => toast.error(e.message),
@@ -310,8 +316,13 @@ function AppointmentActionDrawer({
         isPolicyOverride: isOverride,
         actorName,
       }),
-    onSuccess: () => {
-      toast.success("نوبت لغو و در تاریخچه ثبت شد.");
+    onSuccess: (updated) => {
+      const shiftedCount = updated.rearrangedAppointments?.length ?? 0;
+      toast.success(
+        shiftedCount > 0
+          ? `نوبت لغو شد و ${toFa(shiftedCount)} نوبت بعدی به‌صورت خودکار مرتب‌سازی شد.`
+          : "نوبت لغو و در تاریخچه ثبت شد.",
+      );
       onDone();
     },
     onError: (e) => toast.error(e.message),
@@ -326,8 +337,13 @@ function AppointmentActionDrawer({
         isPolicyOverride: isOverride,
         actorName,
       }),
-    onSuccess: () => {
-      toast.success("زمان نوبت با موفقیت جابه‌جا شد.");
+    onSuccess: (updated) => {
+      const shiftedCount = updated.rearrangedAppointments?.length ?? 0;
+      toast.success(
+        shiftedCount > 0
+          ? `زمان نوبت جابه‌جا و ${toFa(shiftedCount)} نوبت بعدی مرتب‌سازی شد.`
+          : "زمان نوبت با موفقیت جابه‌جا شد.",
+      );
       onDone();
     },
     onError: (e) => toast.error(e.message),

@@ -28,12 +28,13 @@ import { Switch } from "@/components/ui/switch";
 import {
   appointmentsQuery,
   categoriesQuery,
-  customersQuery,
   discountsQuery,
+  myCustomerProfileQuery,
   servicesQuery,
   stylistsQuery,
 } from "@/lib/salon-queries";
 import { customerApi } from "@/lib/api";
+import { USE_MOCK } from "@/lib/api/client";
 import { dateLong, duration, num, priceRange, time, toFa } from "@/lib/format";
 import { saveSession, useSession } from "@/lib/session";
 import { Avatar, EmptyState, PageHeader, Panel, StatusBadge } from "./common";
@@ -50,6 +51,8 @@ export const categoryImages: Record<string, string> = {
   makeup: hair,
 };
 
+const normalizePhone = (p?: string) => (p ?? "").replace(/\D/g, "").replace(/^(98|0)/, "");
+
 export function CustomerHome() {
   const { data: appointments } = useSuspenseQuery(appointmentsQuery());
   const { data: services } = useSuspenseQuery(servicesQuery);
@@ -59,9 +62,14 @@ export function CustomerHome() {
 
   const customerId = session?.user.id ?? "c1";
   const name = session?.user.name ?? "مریم حسینی";
-  const mine = appointments.filter(
-    (a) => a.customerId === customerId || (!!session?.user.phone && a.customerPhone === session.user.phone),
-  );
+  const mine = USE_MOCK
+    ? appointments.filter(
+        (a) =>
+          a.customerId === customerId ||
+          (!!session?.user.phone &&
+            normalizePhone(a.customerPhone) === normalizePhone(session.user.phone)),
+      )
+    : appointments;
   const upcoming = mine.filter(
     (a) => new Date(a.start) > new Date() && (a.status === "confirmed" || a.status === "pending"),
   );
@@ -453,22 +461,19 @@ export function ServicesPage() {
 
 export function ProfilePage() {
   const { session } = useSession();
-  const { data: customers } = useSuspenseQuery(customersQuery);
+  const { data: currentCustomer } = useSuspenseQuery(myCustomerProfileQuery);
   const qc = useQueryClient();
 
-  const currentCustomer = customers.find((c) => c.id === session?.user.id);
   const [name, setName] = useState(currentCustomer?.name ?? session?.user.name ?? "");
-  const [phone, setPhone] = useState(currentCustomer?.phone ?? session?.user.phone ?? "");
+  const phone = currentCustomer?.phone ?? session?.user.phone ?? "";
   const [marketingOptIn, setMarketingOptIn] = useState(
     currentCustomer?.marketingOptIn ?? session?.user.marketingOptIn ?? false,
   );
 
   const updateMut = useMutation({
     mutationFn: () =>
-      customerApi.updateProfile({
-        id: currentCustomer?.id ?? session?.user.id ?? "c1",
+      customerApi.updateMyProfile({
         name: name.trim(),
-        phone: phone.trim(),
         marketingOptIn,
       }),
     onSuccess: (updated) => {
@@ -483,6 +488,7 @@ export function ProfilePage() {
           },
         });
       }
+      void qc.invalidateQueries({ queryKey: ["my-customer-profile"] });
       void qc.invalidateQueries({ queryKey: ["customers"] });
       toast.success("اطلاعات حساب و ترجیحات ارتباطی ذخیره شد.");
     },
@@ -490,9 +496,9 @@ export function ProfilePage() {
   });
 
   const deletionMut = useMutation({
-    mutationFn: () =>
-      customerApi.requestDataDeletion(currentCustomer?.id ?? session?.user.id ?? "c1"),
+    mutationFn: () => customerApi.requestMyDataDeletion(),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["my-customer-profile"] });
       void qc.invalidateQueries({ queryKey: ["customers"] });
       toast.success("درخواست اصلاح/حذف اطلاعات شما برای بررسی مدیر ثبت شد.");
     },
@@ -517,12 +523,13 @@ export function ProfilePage() {
               />
             </label>
             <label className="block text-xs font-medium">
-              شماره تماس
+              شماره تماس (شناسه اصلی حساب)
               <Input
                 dir="ltr"
-                className="mt-2 bg-background text-left"
+                readOnly
+                disabled
+                className="mt-2 bg-muted text-left"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
               />
             </label>
             <div className="flex items-center justify-between rounded-sm border bg-muted/40 p-3.5">

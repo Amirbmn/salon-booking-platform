@@ -4,9 +4,13 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tansta
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   CalendarDays,
+  CalendarPlus,
   Check,
   CheckCircle2,
+  CreditCard,
+  Download,
   Loader2,
   Plus,
   ShieldCheck,
@@ -26,7 +30,7 @@ import {
   servicesQuery,
   stylistsQuery,
 } from "@/lib/salon-queries";
-import { appointmentApi, stylistApi } from "@/lib/api";
+import { aiApi, appointmentApi, stylistApi } from "@/lib/api";
 import { calculateSelectionTotals } from "@/lib/booking";
 import {
   dateLong,
@@ -67,7 +71,41 @@ export function BookingFlow({ initialService = "" }: { initialService?: string }
   const [result, setResult] = useState<Appointment | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [aiQuery, setAiQuery] = useState("");
+  const [aiNotice, setAiNotice] = useState("");
   const [idemKey] = useState(() => `idem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+
+  const handleAiUnavailable = (e: Error) => {
+    const msg = e.message || "این قابلیت هنوز در دسترس نیست";
+    setAiNotice(msg);
+    toast.info(msg);
+  };
+
+  const aiDetectMut = useMutation({
+    mutationFn: () => aiApi.detectServices(aiQuery),
+    onError: handleAiUnavailable,
+  });
+
+  const aiEstimateMut = useMutation({
+    mutationFn: () => aiApi.estimate(ids, selectedModIds),
+    onError: handleAiUnavailable,
+  });
+
+  const payDepositMut = useMutation({
+    mutationFn: async (appt: Appointment) => {
+      const init = await appointmentApi.initiateDepositPayment(appt.id, appt.guestToken);
+      return appointmentApi.verifyDepositPayment(appt.id, init.authorityCode, true, appt.guestToken);
+    },
+    onSuccess: (updated) => {
+      setResult((prev) => {
+        const gt = updated.guestToken ?? prev?.guestToken;
+        return { ...updated, ...(gt ? { guestToken: gt } : {}) };
+      });
+      void client.invalidateQueries({ queryKey: ["appointments"] });
+      toast.success("بیعانه نوبت با موفقیت پرداخت و نوبت شما تأیید شد.");
+    },
+    onError: (e) => toast.error(e.message),
+  });
 
   const selected = useMemo(() => services.filter((s) => ids.includes(s.id)), [services, ids]);
   const selectedConfigs = useMemo(
@@ -168,9 +206,38 @@ export function BookingFlow({ initialService = "" }: { initialService?: string }
           </p>
           {result.requiredDepositAmount > 0 && (
             <p className="mt-2 text-xs text-accent-foreground">
-              بیعانه مورد نیاز: {price(result.requiredDepositAmount)}
+              بیعانه مورد نیاز: {price(result.requiredDepositAmount)} · پرداخت‌شده:{" "}
+              {price(result.paidAmount)}
             </p>
           )}
+          {result.guestToken && (
+            <div className="mt-4 rounded-sm border bg-muted/40 p-3 text-xs">
+              <p className="font-medium">توکن پیگیری مهمان:</p>
+              <p dir="ltr" className="mt-1 break-all font-mono text-[11px] text-primary">
+                {result.guestToken}
+              </p>
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                این توکن در مرورگر شما ذخیره شد تا بدون نیاز به ورود، نوبت خود را پیگیری و مدیریت کنید.
+              </p>
+            </div>
+          )}
+
+          {result.requiredDepositAmount > result.paidAmount &&
+            (result.status === "pending" || result.status === "confirmed") && (
+              <div className="mt-5">
+                <Button
+                  disabled={payDepositMut.isPending}
+                  onClick={() => payDepositMut.mutate(result)}
+                >
+                  {payDepositMut.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <CreditCard className="size-4" />
+                  )}
+                  پرداخت آنلاین بیعانه ({price(result.requiredDepositAmount - result.paidAmount)})
+                </Button>
+              </div>
+            )}
         </div>
 
         <div className="flex flex-wrap justify-center gap-3">
@@ -179,6 +246,23 @@ export function BookingFlow({ initialService = "" }: { initialService?: string }
               <CalendarDays />
               مشاهده و مدیریت نوبت
             </Link>
+          </Button>
+          {result.googleCalendarUrl && (
+            <Button asChild variant="outline">
+              <a href={result.googleCalendarUrl} target="_blank" rel="noreferrer">
+                <CalendarPlus />
+                افزودن به تقویم گوگل
+              </a>
+            </Button>
+          )}
+          <Button asChild variant="outline">
+            <a
+              href={appointmentApi.getCalendarIcsUrl(result.id, result.guestToken)}
+              download={`appointment-${result.trackingCode}.ics`}
+            >
+              <Download />
+              فایل تقویم (.ics)
+            </a>
           </Button>
           <Button asChild variant="outline">
             <Link to="/appointments">همه نوبت‌های من</Link>
@@ -226,6 +310,48 @@ export function BookingFlow({ initialService = "" }: { initialService?: string }
         <section className="min-w-0">
           {step === 0 && (
             <>
+              <div className="mb-6 rounded-md border border-dashed bg-secondary/35 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-xs font-semibold">
+                    <Bot className="size-4 text-primary" />
+                    دستیار هوشمند انتخاب خدمات (AI)
+                  </p>
+                  <span className="rounded-sm bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                    نسخه آزمایشی
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  به زبان ساده بنویسید چه خدماتی می‌خواهید تا سیستم ترکیب مناسب را پیشنهاد دهد.
+                </p>
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    className="bg-background text-xs"
+                    placeholder="مثلاً: برای جشن آخر هفته رنگ و براشینگ و طراحی ناخن می‌خواهم…"
+                    value={aiQuery}
+                    onChange={(e) => setAiQuery(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={aiDetectMut.isPending}
+                    onClick={() => aiDetectMut.mutate()}
+                  >
+                    {aiDetectMut.isPending ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="size-4" />
+                    )}
+                    تشخیص خودکار با هوش مصنوعی
+                  </Button>
+                </div>
+                {aiNotice && (
+                  <p className="mt-2 rounded-sm border bg-background px-3 py-2 text-xs text-amber-700">
+                    {aiNotice}
+                  </p>
+                )}
+              </div>
+
               <h2 className="mb-2 text-xl font-semibold">خدمات دلخواه شما</h2>
               <p className="mb-5 text-xs text-muted-foreground">
                 می‌توانید یک یا چند خدمت متوالی را برای یک مراجعه انتخاب کنید (FR-028).
@@ -680,6 +806,27 @@ export function BookingFlow({ initialService = "" }: { initialService?: string }
           {selected.some((s) => s.pricingType === "range" || s.estimationNote) && (
             <p className="mt-4 rounded-sm bg-muted/60 p-2.5 text-[11px] leading-5 text-muted-foreground">
               برآوردهای بازه‌ای پیش از شروع کار توسط متخصص در سالن نهایی می‌شوند (FR-012).
+            </p>
+          )}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-4 w-full justify-center text-xs"
+            disabled={aiEstimateMut.isPending}
+            onClick={() => aiEstimateMut.mutate()}
+          >
+            {aiEstimateMut.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Bot className="size-3.5" />
+            )}
+            برآورد هوشمند زمان و هزینه با سوابق سالن (AI)
+          </Button>
+          {aiNotice && (
+            <p className="mt-2 rounded-sm border bg-muted/40 px-2.5 py-2 text-[11px] text-amber-700">
+              {aiNotice}
             </p>
           )}
 

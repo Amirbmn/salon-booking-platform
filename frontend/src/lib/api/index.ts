@@ -14,6 +14,7 @@ import type {
   Leave,
   NoteVisibility,
   OperationalNotification,
+  OtpRequestResult,
   PaymentMethod,
   PaymentSummaryStatus,
   Resource,
@@ -24,13 +25,34 @@ import type {
   SalonWorkingHour,
   Service,
   ServiceCategory,
+  ServiceModifier,
   Session,
   Stylist,
   Transaction,
   TransactionType,
   WorkingHours,
 } from "../types";
-import { ApiError, SALON_SLUG, USE_MOCK, delay, http } from "./client";
+import { API_BASE, ApiError, SALON_SLUG, USE_MOCK, delay, http, readGuestToken, saveGuestToken } from "./client";
+import {
+  toAppointment,
+  toAuditLog,
+  toAvailability,
+  toCustomer,
+  toDashboardStats,
+  toDiscount,
+  toDiscountPayload,
+  toLeave,
+  toNotification,
+  toResource,
+  toReview,
+  toSalonPatchPayload,
+  toSalonProfile,
+  toService,
+  toServiceCategory,
+  toServiceModifier,
+  toServicePayload,
+  toStylist,
+} from "./adapters";
 import { getDb } from "./mock-db";
 import {
   calculateSelectionTotals,
@@ -140,7 +162,232 @@ const normalizePhoneInput = (raw: string) => {
   return trimmed;
 };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Raw = any;
+
+const mockOtpStore = new Map<string, string>();
+
+async function finalizeBackendSession(
+  loginRes: {
+    access_token: string;
+    refresh_token: string;
+    user: {
+      id: string;
+      username?: string | null;
+      phone_number: string;
+      full_name: string;
+      email?: string | null;
+      marketing_opt_in?: boolean;
+      is_phone_verified: boolean;
+    };
+  },
+  requestedRole: Role,
+  fallbackUsername: string,
+): Promise<Session> {
+  const tempSession: Session = {
+    token: loginRes.access_token,
+    refreshToken: loginRes.refresh_token,
+    user: {
+      id: loginRes.user.id,
+      username: loginRes.user.username || fallbackUsername,
+      name: loginRes.user.full_name,
+      phone: loginRes.user.phone_number,
+      ...(loginRes.user.email ? { email: loginRes.user.email } : {}),
+      role: requestedRole,
+      isPhoneVerified: loginRes.user.is_phone_verified,
+      marketingOptIn: Boolean(loginRes.user.marketing_opt_in),
+    },
+  };
+  saveSession(tempSession);
+
+  const me = await http<{
+    id: string;
+    username?: string | null;
+    phone_number: string;
+    full_name: string;
+    email?: string | null;
+    marketing_opt_in?: boolean;
+    is_phone_verified: boolean;
+    is_system_admin: boolean;
+    staff_roles?: { salon_slug: string; staff_id: string; role: string; is_bookable?: boolean }[];
+  }>("/api/v1/auth/me");
+
+  const roles = me.staff_roles ?? [];
+  const adminMatch =
+    me.is_system_admin ||
+    roles.some((r) => r.role === "manager" || r.role === "receptionist");
+  const stylistMatch = roles.find(
+    (r) => r.role === "stylist" || ((r.role === "manager" || r.role === "receptionist") && r.is_bookable),
+  );
+
+  if (requestedRole === "admin" && !adminMatch) {
+    saveSession(null);
+    throw new ApiError(403, "این حساب کاربری مجوز ورود به پنل مدیریت سالن را ندارد.");
+  }
+  if (requestedRole === "stylist" && !stylistMatch) {
+    saveSession(null);
+    throw new ApiError(403, "این حساب کاربری به‌عنوان آرایشگر در سالن تعریف نشده است.");
+  }
+
+  const finalSession: Session = {
+    ...tempSession,
+    user: {
+      ...tempSession.user,
+      username: me.username || tempSession.user.username,
+      ...(me.email ? { email: me.email } : {}),
+      marketingOptIn: Boolean(me.marketing_opt_in),
+      role: requestedRole,
+      ...(stylistMatch ? { staffId: stylistMatch.staff_id } : {}),
+      ...(roles[0]?.role ? { staffRole: roles[0].role as Stylist["staffRole"] } : {}),
+    },
+  };
+  saveSession(finalSession);
+  return finalSession;
+}
+
 export const authApi = {
+  requestOtp: async (input: {
+    phone: string;
+    purpose?: "login" | "register" | "guest_verify";
+  }): Promise<OtpRequestResult> => {
+    const phone = normalizePhoneInput(input.phone);
+    const purpose = input.purpose ?? "login";
+    if (!USE_MOCK) {
+      const res = await http<{
+        phone_number: string;
+        expires_in_seconds: number;
+        dev_otp_code?: string;
+      }>("/api/v1/auth/otp/request", {
+        method: "POST",
+        json: { phone_number: phone, purpose },
+      });
+      return {
+        phoneNumber: res.phone_number,
+        expiresInSeconds: res.expires_in_seconds,
+        ...(res.dev_otp_code ? { devOtpCode: res.dev_otp_code } : {}),
+      };
+    }
+
+    if (!/^09\d{9}$/.test(phone)) {
+      throw new ApiError(422, "شماره موبایل واردشده معتبر نیست. مثال صحیح: 09123456789");
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    mockOtpStore.set(phone, code);
+    return delay({ phoneNumber: phone, expiresInSeconds: 300, devOtpCode: code }, 250);
+  },
+
+  verifyOtp: async (input: {
+    role: Role;
+    phone: string;
+    code: string;
+    purpose?: "login" | "register" | "guest_verify";
+    fullName?: string;
+    username?: string;
+  }): Promise<Session> => {
+    const phone = normalizePhoneInput(input.phone);
+    if (!USE_MOCK) {
+      const loginRes = await http<{
+        access_token: string;
+        refresh_token: string;
+        user: {
+          id: string;
+          username?: string | null;
+          phone_number: string;
+          full_name: string;
+          email?: string | null;
+          marketing_opt_in?: boolean;
+          is_phone_verified: boolean;
+        };
+      }>("/api/v1/auth/otp/verify", {
+        method: "POST",
+        json: {
+          phone_number: phone,
+          code: input.code.trim(),
+          purpose: input.purpose ?? "login",
+          ...(input.fullName?.trim() ? { full_name: input.fullName.trim() } : {}),
+          ...(input.username?.trim() ? { username: input.username.trim() } : {}),
+        },
+      });
+      return finalizeBackendSession(loginRes, input.role, phone);
+    }
+
+    const expected = mockOtpStore.get(phone);
+    if (!expected || expected !== input.code.trim()) {
+      throw new ApiError(401, "کد تایید واردشده نادرست یا منقضی شده است.");
+    }
+    mockOtpStore.delete(phone);
+    const db = getDb();
+    if (input.role === "admin") {
+      return delay(
+        {
+          token: "mock-admin-token",
+          user: {
+            id: "admin-1",
+            username: "admin",
+            name: "سارا رضایی (مدیر سالن)",
+            phone,
+            role: "admin",
+            staffRole: "manager",
+            isPhoneVerified: true,
+            marketingOptIn: false,
+          },
+        },
+        250,
+      );
+    }
+    if (input.role === "stylist") {
+      const st = db.stylists[0]!;
+      return delay(
+        {
+          token: `mock-stylist-${st.id}`,
+          user: {
+            id: st.id,
+            username: "stylist",
+            name: st.name,
+            phone,
+            role: "stylist",
+            staffId: st.id,
+            staffRole: "stylist",
+            isPhoneVerified: true,
+            marketingOptIn: false,
+          },
+        },
+        250,
+      );
+    }
+    const existingCust = db.customers.find((c) => normalizePhoneInput(c.phone) === phone);
+    const newId = existingCust?.id ?? `c${++seq}`;
+    if (!existingCust) {
+      db.customers.push({
+        id: newId,
+        name: input.fullName?.trim() || `کاربر ${phone.slice(-4)}`,
+        phone,
+        role: "customer",
+        visits: 0,
+        totalSpent: 0,
+        marketingOptIn: false,
+        isBlocked: false,
+        customerNotes: [],
+        joinedAt: new Date().toISOString(),
+      });
+    }
+    return delay(
+      {
+        token: `mock-customer-${newId}`,
+        user: {
+          id: newId,
+          username: input.username?.trim() || phone,
+          name: existingCust?.name ?? (input.fullName?.trim() || `کاربر ${phone.slice(-4)}`),
+          phone,
+          role: "customer",
+          isPhoneVerified: true,
+          marketingOptIn: existingCust?.marketingOptIn ?? false,
+        },
+      },
+      250,
+    );
+  },
+
   login: async (input: { role: Role; username: string; password: string }): Promise<Session> => {
     const username = input.username.trim();
     const password = input.password;
@@ -149,56 +396,20 @@ export const authApi = {
       const loginRes = await http<{
         access_token: string;
         refresh_token: string;
-        user: { id: string; phone_number: string; full_name: string; is_phone_verified: boolean };
+        user: {
+          id: string;
+          username?: string | null;
+          phone_number: string;
+          full_name: string;
+          email?: string | null;
+          marketing_opt_in?: boolean;
+          is_phone_verified: boolean;
+        };
       }>("/api/v1/auth/login", {
         method: "POST",
-        json: { phone_number: username, password },
+        json: { username, password },
       });
-
-      const tempSession: Session = {
-        token: loginRes.access_token,
-        refreshToken: loginRes.refresh_token,
-        user: {
-          id: loginRes.user.id,
-          username,
-          name: loginRes.user.full_name,
-          phone: loginRes.user.phone_number,
-          role: input.role,
-          isPhoneVerified: loginRes.user.is_phone_verified,
-          marketingOptIn: false,
-        },
-      };
-      saveSession(tempSession);
-
-      const me = await http<{
-        id: string;
-        phone_number: string;
-        full_name: string;
-        email?: string | null;
-        is_phone_verified: boolean;
-        is_system_admin: boolean;
-        staff_roles?: { role: string }[];
-      }>("/api/v1/auth/me");
-
-      const isManager =
-        me.is_system_admin ||
-        (me.staff_roles ?? []).some((r) => r.role === "manager" || r.role === "receptionist");
-
-      if (input.role === "admin" && !isManager) {
-        saveSession(null);
-        throw new ApiError(403, "این حساب کاربری مجوز ورود به پنل مدیریت سالن را ندارد.");
-      }
-
-      const finalSession: Session = {
-        ...tempSession,
-        user: {
-          ...tempSession.user,
-          ...(me.email ? { email: me.email } : {}),
-          role: input.role,
-        },
-      };
-      saveSession(finalSession);
-      return finalSession;
+      return finalizeBackendSession(loginRes, input.role, username);
     }
 
     // Mock mode validation
@@ -216,6 +427,7 @@ export const authApi = {
             name: "سارا رضایی (مدیر سالن)",
             phone: "09120000001",
             role: "admin",
+            staffRole: "manager",
             isPhoneVerified: true,
             marketingOptIn: false,
           },
@@ -223,6 +435,33 @@ export const authApi = {
         return delay(session, 350);
       }
       throw new ApiError(401, "نام کاربری یا رمز عبور مدیر سالن نادرست است.");
+    }
+
+    if (input.role === "stylist") {
+      if (
+        (username.toLowerCase() === "stylist" || normalizePhoneInput(username) === "09120000002") &&
+        (password === "stylist1234" || password === "12345678")
+      ) {
+        const st = getDb().stylists[0]!;
+        return delay(
+          {
+            token: `mock-stylist-${st.id}`,
+            user: {
+              id: st.id,
+              username: "stylist",
+              name: st.name,
+              phone: "09120000002",
+              role: "stylist",
+              staffId: st.id,
+              staffRole: "stylist",
+              isPhoneVerified: true,
+              marketingOptIn: false,
+            },
+          },
+          350,
+        );
+      }
+      throw new ApiError(401, "نام کاربری یا رمز عبور آرایشگر نادرست است.");
     }
 
     // Customer login in mock mode
@@ -302,13 +541,22 @@ export const authApi = {
       const regRes = await http<{
         access_token: string;
         refresh_token: string;
-        user: { id: string; phone_number: string; full_name: string; is_phone_verified: boolean };
+        user: {
+          id: string;
+          username?: string | null;
+          phone_number: string;
+          full_name: string;
+          marketing_opt_in?: boolean;
+          is_phone_verified: boolean;
+        };
       }>("/api/v1/auth/register", {
         method: "POST",
         json: {
+          username,
           phone_number: phone,
           full_name: fullName,
           password: input.password,
+          marketing_opt_in: input.marketingOptIn,
           ...(input.email ? { email: input.email.trim() } : {}),
         },
       });
@@ -317,18 +565,18 @@ export const authApi = {
         refreshToken: regRes.refresh_token,
         user: {
           id: regRes.user.id,
-          username,
+          username: regRes.user.username || username,
           name: regRes.user.full_name,
           phone: regRes.user.phone_number,
           ...(input.email ? { email: input.email.trim() } : {}),
           role: "customer",
           isPhoneVerified: regRes.user.is_phone_verified,
-          marketingOptIn: input.marketingOptIn,
+          marketingOptIn: Boolean(regRes.user.marketing_opt_in ?? input.marketingOptIn),
         },
       };
     }
 
-    if (username.toLowerCase() === "admin") {
+    if (username.toLowerCase() === "admin" || username.toLowerCase() === "stylist") {
       throw new ApiError(409, "این نام کاربری مجاز نیست.");
     }
     const existing = readRegisteredUsers();
@@ -390,10 +638,26 @@ export const authApi = {
 };
 
 export const salonApi = {
-  getProfile: (): Promise<SalonProfile> =>
-    USE_MOCK ? delay(getDb().salon, 150) : http(`/api/v1/salons/${SALON_SLUG}`),
-  updateProfile: (patch: Partial<SalonProfile>, actorName = "مدیر سالن"): Promise<SalonProfile> => {
-    if (!USE_MOCK) return http(`/api/v1/salons/${SALON_SLUG}`, { method: "PUT", json: patch });
+  getProfile: async (): Promise<SalonProfile> =>
+    USE_MOCK
+      ? delay(getDb().salon, 150)
+      : toSalonProfile(await http<Raw>(`/api/v1/salons/${SALON_SLUG}`)),
+  updateProfile: async (
+    patch: Partial<SalonProfile>,
+    actorName = "مدیر سالن",
+  ): Promise<SalonProfile> => {
+    if (!USE_MOCK) {
+      const updated = toSalonProfile(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}`, {
+          method: "PUT",
+          json: toSalonPatchPayload(patch),
+        }),
+      );
+      if (patch.workingHours) {
+        return salonApi.updateWorkingHours(patch.workingHours, actorName);
+      }
+      return updated;
+    }
     const db = getDb();
     db.salon = { ...db.salon, ...patch };
     appendAudit(
@@ -405,15 +669,24 @@ export const salonApi = {
     );
     return delay(db.salon);
   },
-  updateWorkingHours: (
+  updateWorkingHours: async (
     workingHours: SalonWorkingHour[],
     actorName = "مدیر سالن",
   ): Promise<SalonProfile> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/working-hours`, {
-        method: "PUT",
-        json: { working_hours: workingHours },
-      });
+      return toSalonProfile(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/working-hours`, {
+          method: "PUT",
+          json: {
+            working_hours: workingHours.map((w) => ({
+              day_of_week: w.weekday,
+              open_time: w.isClosed ? null : w.openTime,
+              close_time: w.isClosed ? null : w.closeTime,
+              is_closed: w.isClosed,
+            })),
+          },
+        }),
+      );
     }
     const db = getDb();
     db.salon = { ...db.salon, workingHours };
@@ -429,21 +702,27 @@ export const salonApi = {
 };
 
 export const catalogApi = {
-  categories: (): Promise<ServiceCategory[]> =>
+  categories: async (): Promise<ServiceCategory[]> =>
     USE_MOCK
       ? delay(
           [...getDb().categories].sort((a, b) => a.sortOrder - b.sortOrder),
           150,
         )
-      : http(`/api/v1/salons/${SALON_SLUG}/service-categories`),
-  saveCategory: (cat: ServiceCategory): Promise<ServiceCategory> => {
+      : (await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/service-categories`)).map(
+          toServiceCategory,
+        ),
+  saveCategory: async (cat: ServiceCategory): Promise<ServiceCategory> => {
     if (!USE_MOCK) {
-      return http(
+      const raw = await http<Raw>(
         cat.id
           ? `/api/v1/salons/${SALON_SLUG}/service-categories/${cat.id}`
           : `/api/v1/salons/${SALON_SLUG}/service-categories`,
-        { method: cat.id ? "PUT" : "POST", json: cat },
+        {
+          method: cat.id ? "PUT" : "POST",
+          json: { name: cat.name, sort_order: cat.sortOrder, is_active: cat.active },
+        },
       );
+      return toServiceCategory(raw);
     }
     const db = getDb();
     if (!cat.id) {
@@ -454,16 +733,59 @@ export const catalogApi = {
     db.categories = db.categories.map((c) => (c.id === cat.id ? cat : c));
     return delay(cat);
   },
-  services: (): Promise<Service[]> =>
-    USE_MOCK ? delay(getDb().services, 180) : http(`/api/v1/salons/${SALON_SLUG}/services`),
-  saveService: (s: Service, actorName = "مدیر سالن"): Promise<Service> => {
+  services: async (): Promise<Service[]> =>
+    USE_MOCK
+      ? delay(getDb().services, 180)
+      : (await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/services`)).map(toService),
+  saveService: async (s: Service, actorName = "مدیر سالن"): Promise<Service> => {
     if (!USE_MOCK) {
-      return http(
+      const savedRaw = await http<Raw>(
         s.id
           ? `/api/v1/salons/${SALON_SLUG}/services/${s.id}`
           : `/api/v1/salons/${SALON_SLUG}/services`,
-        { method: s.id ? "PUT" : "POST", json: s },
+        { method: s.id ? "PUT" : "POST", json: toServicePayload(s) },
       );
+      const serviceId = String(savedRaw.id);
+      const existingMods: ServiceModifier[] = (
+        Array.isArray(savedRaw.modifiers) ? savedRaw.modifiers : []
+      ).map(toServiceModifier);
+      // همگام‌سازی عوامل تغییر (modifiers) با بک‌اند
+      const keptIds = new Set(s.modifiers.map((m) => m.id));
+      for (const oldMod of existingMods) {
+        if (!keptIds.has(oldMod.id)) {
+          await http(`/api/v1/salons/${SALON_SLUG}/services/${serviceId}/modifiers/${oldMod.id}`, {
+            method: "DELETE",
+          });
+        }
+      }
+      for (const modItem of s.modifiers) {
+        const isExisting = existingMods.some((em) => em.id === modItem.id);
+        const modPayload = {
+          group_name: modItem.groupName,
+          option_name: modItem.optionName,
+          extra_duration_minutes: modItem.extraDurationMin,
+          extra_price_min: modItem.extraPriceMin,
+          extra_price_max: modItem.extraPriceMax ?? null,
+          is_active: modItem.active,
+        };
+        if (isExisting) {
+          await http(
+            `/api/v1/salons/${SALON_SLUG}/services/${serviceId}/modifiers/${modItem.id}`,
+            { method: "PUT", json: modPayload },
+          );
+        } else {
+          await http(`/api/v1/salons/${SALON_SLUG}/services/${serviceId}/modifiers`, {
+            method: "POST",
+            json: modPayload,
+          });
+        }
+      }
+      await http(`/api/v1/salons/${SALON_SLUG}/services/${serviceId}/resources`, {
+        method: "PUT",
+        json: { resource_ids: s.resourceIds },
+      });
+      const all = await catalogApi.services();
+      return all.find((x) => x.id === serviceId) ?? toService(savedRaw);
     }
     const db = getDb();
     if (!s.id) {
@@ -481,12 +803,18 @@ export const catalogApi = {
     appendAudit(actorName, "service_updated", "services", s.id, `ویرایش خدمت: ${s.name}`);
     return delay(s);
   },
-  toggleServiceActive: (id: string, active: boolean, actorName = "مدیر سالن"): Promise<Service> => {
+  toggleServiceActive: async (
+    id: string,
+    active: boolean,
+    actorName = "مدیر سالن",
+  ): Promise<Service> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/services/${id}/active`, {
-        method: "PATCH",
-        json: { is_active: active },
-      });
+      return toService(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/services/${id}/active`, {
+          method: "PATCH",
+          json: { is_active: active },
+        }),
+      );
     }
     const db = getDb();
     const found = db.services.find((s) => s.id === id);
@@ -501,16 +829,27 @@ export const catalogApi = {
     );
     return delay(found);
   },
-  resources: (): Promise<Resource[]> =>
-    USE_MOCK ? delay(getDb().resources, 150) : http(`/api/v1/salons/${SALON_SLUG}/resources`),
-  saveResource: (res: Resource): Promise<Resource> => {
+  resources: async (): Promise<Resource[]> =>
+    USE_MOCK
+      ? delay(getDb().resources, 150)
+      : (await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/resources`)).map(toResource),
+  saveResource: async (res: Resource): Promise<Resource> => {
     if (!USE_MOCK) {
-      return http(
+      const raw = await http<Raw>(
         res.id
           ? `/api/v1/salons/${SALON_SLUG}/resources/${res.id}`
           : `/api/v1/salons/${SALON_SLUG}/resources`,
-        { method: res.id ? "PUT" : "POST", json: res },
+        {
+          method: res.id ? "PUT" : "POST",
+          json: {
+            name: res.name,
+            resource_type: res.resourceType,
+            capacity: res.capacity,
+            is_active: res.active,
+          },
+        },
       );
+      return toResource(raw);
     }
     const db = getDb();
     if (!res.id) {
@@ -524,20 +863,51 @@ export const catalogApi = {
 };
 
 export const stylistApi = {
-  list: (): Promise<Stylist[]> =>
-    USE_MOCK ? delay(getDb().stylists, 180) : http(`/api/v1/salons/${SALON_SLUG}/staff`),
-  get: (id: string): Promise<Stylist> => {
-    if (!USE_MOCK) return http(`/api/v1/salons/${SALON_SLUG}/staff/${id}`);
+  list: async (): Promise<Stylist[]> => {
+    if (USE_MOCK) return delay(getDb().stylists, 180);
+    const rawList = await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/staff`);
+    let leaves: Leave[] = [];
+    if (readSession()) {
+      try {
+        leaves = await stylistApi.listTimeOffs();
+      } catch {
+        leaves = [];
+      }
+    }
+    return rawList.map((r) => toStylist(r, leaves));
+  },
+  get: async (id: string): Promise<Stylist> => {
+    if (!USE_MOCK) {
+      const raw = await http<Raw>(`/api/v1/salons/${SALON_SLUG}/staff/${id}`);
+      return toStylist(raw);
+    }
     const s = getDb().stylists.find((x) => x.id === id);
     if (!s) return Promise.reject(new ApiError(404, "کارمند پیدا نشد."));
     return delay(s);
   },
-  save: (s: Stylist, actorName = "مدیر سالن"): Promise<Stylist> => {
+  save: async (
+    s: Stylist & { phone?: string; username?: string; password?: string },
+    actorName = "مدیر سالن",
+  ): Promise<Stylist> => {
     if (!USE_MOCK) {
-      return http(
+      const payload: Raw = {
+        display_name: s.name,
+        role: s.staffRole,
+        bio: s.bio || s.title,
+        specialties: s.specialties,
+        permissions: s.permissions,
+        is_bookable: s.isBookable,
+        is_active: s.active,
+        service_ids: s.serviceIds,
+        ...(s.phone ? { phone_number: s.phone } : {}),
+        ...(s.username ? { username: s.username } : {}),
+        ...(s.password ? { password: s.password } : {}),
+      };
+      const raw = await http<Raw>(
         s.id ? `/api/v1/salons/${SALON_SLUG}/staff/${s.id}` : `/api/v1/salons/${SALON_SLUG}/staff`,
-        { method: s.id ? "PUT" : "POST", json: s },
+        { method: s.id ? "PUT" : "POST", json: payload },
       );
+      return toStylist(raw);
     }
     const db = getDb();
     if (!s.id) {
@@ -561,12 +931,29 @@ export const stylistApi = {
     }
     return delay(s);
   },
-  toggleActive: (id: string, active: boolean, actorName = "مدیر سالن"): Promise<Stylist> => {
+  saveServices: async (staffId: string, serviceIds: string[]): Promise<void> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/staff/${id}/active`, {
-        method: "PATCH",
-        json: { is_active: active },
+      await http(`/api/v1/salons/${SALON_SLUG}/staff/${staffId}/services`, {
+        method: "PUT",
+        json: { service_ids: serviceIds },
       });
+      return;
+    }
+    const st = getDb().stylists.find((x) => x.id === staffId);
+    if (st) st.serviceIds = [...serviceIds];
+  },
+  toggleActive: async (
+    id: string,
+    active: boolean,
+    actorName = "مدیر سالن",
+  ): Promise<Stylist> => {
+    if (!USE_MOCK) {
+      return toStylist(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/staff/${id}/active`, {
+          method: "PATCH",
+          json: { is_active: active },
+        }),
+      );
     }
     const db = getDb();
     const st = db.stylists.find((x) => x.id === id);
@@ -585,6 +972,14 @@ export const stylistApi = {
     stylistId: string,
     newShifts: WorkingHours[],
   ): Promise<Appointment[]> => {
+    if (!USE_MOCK) {
+      const apps = await appointmentApi.list({ stylistId });
+      const conflicts: Appointment[] = [];
+      for (const sh of newShifts) {
+        conflicts.push(...findShiftConflicts(stylistId, sh, apps));
+      }
+      return conflicts;
+    }
     const db = getDb();
     const conflicts: Appointment[] = [];
     for (const sh of newShifts) {
@@ -592,16 +987,18 @@ export const stylistApi = {
     }
     return delay(conflicts, 100);
   },
-  saveSchedule: (
+  saveSchedule: async (
     id: string,
     workingHours: WorkingHours[],
     actorName = "مدیر سالن",
   ): Promise<Stylist> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/staff/${id}/shifts`, {
-        method: "PUT",
-        json: { working_hours: workingHours },
-      });
+      return toStylist(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/staff/${id}/shifts`, {
+          method: "PUT",
+          json: { working_hours: workingHours },
+        }),
+      );
     }
     const db = getDb();
     const s = db.stylists.find((x) => x.id === id);
@@ -616,16 +1013,40 @@ export const stylistApi = {
     );
     return delay(s);
   },
-  addTimeOff: (
+  listTimeOffs: async (staffId?: string): Promise<Leave[]> => {
+    if (!USE_MOCK) {
+      const raw = await http<Raw[]>(
+        `/api/v1/salons/${SALON_SLUG}/time-offs${qs({ staff_id: staffId })}`,
+      );
+      return raw.map(toLeave);
+    }
+    const db = getDb();
+    const map = new Map<string, Leave>();
+    for (const st of db.stylists) {
+      for (const l of st.leaves) {
+        if (!staffId || l.staffId === staffId) map.set(l.id, l);
+      }
+    }
+    return delay([...map.values()], 150);
+  },
+  addTimeOff: async (
     staffId: string | undefined,
     leave: Omit<Leave, "id" | "createdAt">,
     actorName = "مدیر سالن",
   ): Promise<Leave> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/time-offs`, {
-        method: "POST",
-        json: { staff_id: staffId ?? null, ...leave },
-      });
+      return toLeave(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/time-offs`, {
+          method: "POST",
+          json: {
+            ...(staffId ? { staff_id: staffId } : {}),
+            block_type: leave.blockType,
+            start_at: leave.startAt,
+            end_at: leave.endAt,
+            reason: leave.reason,
+          },
+        }),
+      );
     }
     const db = getDb();
     const entry: Leave = {
@@ -680,7 +1101,8 @@ export const stylistApi = {
       for (const sid of serviceIds) params.append("service_ids", sid);
       for (const mid of modifierIds) params.append("modifier_ids", mid);
       if (stylistId && stylistId !== "any") params.set("staff_id", stylistId);
-      return http(`/api/v1/salons/${SALON_SLUG}/availability?${params.toString()}`);
+      const raw = await http<Raw>(`/api/v1/salons/${SALON_SLUG}/availability?${params.toString()}`);
+      return toAvailability(raw, stylistId, date, jalali);
     }
 
     const db = getDb();
@@ -727,13 +1149,39 @@ export const stylistApi = {
   },
 };
 
+function buildMockGoogleCalendarUrl(a: Appointment): string {
+  const toUtc = (iso: string) =>
+    new Date(iso)
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}Z$/, "Z");
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `نوبت زیبایی: ${a.services.map((s) => s.name).join("، ")}`,
+    dates: `${toUtc(a.start)}/${toUtc(a.end)}`,
+    details: `کد رهگیری: ${a.trackingCode}\nآرایشگر: ${a.stylistName}`,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
 export const appointmentApi = {
-  list: (f: AppointmentFilter = {}): Promise<Appointment[]> => {
+  list: async (f: AppointmentFilter = {}): Promise<Appointment[]> => {
     if (!USE_MOCK) {
-      if (f.customerId && !f.status && !f.stylistId && !f.date && !f.q) {
-        return http(`/api/v1/salons/${SALON_SLUG}/appointments/my`);
+      const sess = readSession();
+      if (f.customerId || sess?.user.role === "customer") {
+        const raw = await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/appointments/my`);
+        return raw.map(toAppointment);
       }
-      return http(`/api/v1/salons/${SALON_SLUG}/appointments${qs({ ...f })}`);
+      const raw = await http<Raw[]>(
+        `/api/v1/salons/${SALON_SLUG}/appointments${qs({
+          staff_id: f.stylistId,
+          date: f.date,
+          status: f.status,
+          source: f.source,
+          q: f.q,
+        })}`,
+      );
+      return raw.map(toAppointment);
     }
     let r = getDb().appointments;
     if (f.customerId) r = r.filter((a) => a.customerId === f.customerId);
@@ -751,37 +1199,43 @@ export const appointmentApi = {
       );
     }
     return delay(
-      [...r].sort((a, b) => a.start.localeCompare(b.start)),
+      [...r]
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .map((a) => ({ ...a, googleCalendarUrl: a.googleCalendarUrl ?? buildMockGoogleCalendarUrl(a) })),
       220,
     );
   },
 
-  get: (id: string): Promise<Appointment> => {
-    if (!USE_MOCK) return http(`/api/v1/salons/${SALON_SLUG}/appointments/${id}`);
+  get: async (id: string): Promise<Appointment> => {
+    if (!USE_MOCK) {
+      return toAppointment(await http<Raw>(`/api/v1/salons/${SALON_SLUG}/appointments/${id}`));
+    }
     const a = getDb().appointments.find((x) => x.id === id || x.trackingCode === id);
     if (!a) return Promise.reject(new ApiError(404, "نوبت پیدا نشد."));
-    return delay(a, 180);
+    return delay({ ...a, googleCalendarUrl: a.googleCalendarUrl ?? buildMockGoogleCalendarUrl(a) }, 180);
   },
 
-  trackByCode: (trackingCode: string): Promise<Appointment> => {
-    if (!USE_MOCK) {
-      return http(
-        `/api/v1/salons/${SALON_SLUG}/appointments/track/${trackingCode.trim().toUpperCase()}`,
-      );
-    }
+  trackByCode: async (trackingCode: string, guestToken?: string): Promise<Appointment> => {
     const clean = trackingCode.trim().toUpperCase();
+    if (!USE_MOCK) {
+      const tok = (guestToken ?? "").trim() || readGuestToken(clean);
+      const raw = await http<Raw>(
+        `/api/v1/salons/${SALON_SLUG}/appointments/track/${clean}${qs({ guest_token: tok || undefined })}`,
+      );
+      return toAppointment(raw);
+    }
     const a = getDb().appointments.find((x) => x.trackingCode.toUpperCase() === clean);
     if (!a) return Promise.reject(new ApiError(404, "نوبتی با این کد رهگیری یافت نشد."));
-    return delay(a, 250);
+    return delay({ ...a, googleCalendarUrl: a.googleCalendarUrl ?? buildMockGoogleCalendarUrl(a) }, 250);
   },
 
-  create: (input: CreateAppointmentInput): Promise<Appointment> => {
+  create: async (input: CreateAppointmentInput): Promise<Appointment> => {
     if (!USE_MOCK) {
       const endpoint =
         input.source === "online"
           ? `/api/v1/salons/${SALON_SLUG}/appointments`
           : `/api/v1/salons/${SALON_SLUG}/appointments/walk-in`;
-      return http(endpoint, {
+      const raw = await http<Raw>(endpoint, {
         method: "POST",
         json: {
           start_at: input.start,
@@ -800,6 +1254,11 @@ export const appointmentApi = {
           idempotency_key: input.idempotencyKey,
         },
       });
+      const app = toAppointment(raw);
+      if (app.guestToken && app.trackingCode) {
+        saveGuestToken(app.trackingCode, app.guestToken);
+      }
+      return app;
     }
 
     const db = getDb();
@@ -965,18 +1424,25 @@ export const appointmentApi = {
       `نوبت شما با کد رهگیری ${a.trackingCode} ثبت شد.`,
       a.id,
     );
+    a.googleCalendarUrl = buildMockGoogleCalendarUrl(a);
     return delay(a, 450);
   },
 
-  cancel: (
+  cancel: async (
     id: string,
-    opts: { reason?: string; isPolicyOverride?: boolean; actorName?: string } = {},
+    opts: { reason?: string; isPolicyOverride?: boolean; actorName?: string; guestToken?: string } = {},
   ): Promise<Appointment> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/cancel`, {
-        method: "POST",
-        json: { reason: opts.reason, is_policy_override: !!opts.isPolicyOverride },
-      });
+      return toAppointment(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/cancel`, {
+          method: "POST",
+          json: {
+            reason: opts.reason,
+            is_policy_override: !!opts.isPolicyOverride,
+            ...(opts.guestToken ? { guest_token: opts.guestToken } : {}),
+          },
+        }),
+      );
     }
     const db = getDb();
     const a = db.appointments.find((x) => x.id === id);
@@ -1029,7 +1495,7 @@ export const appointmentApi = {
     return delay(a, 350);
   },
 
-  reschedule: (
+  reschedule: async (
     id: string,
     opts: {
       start: string;
@@ -1037,18 +1503,22 @@ export const appointmentApi = {
       reason?: string;
       isPolicyOverride?: boolean;
       actorName?: string;
+      guestToken?: string;
     },
   ): Promise<Appointment> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/reschedule`, {
-        method: "POST",
-        json: {
-          new_start_at: opts.start,
-          staff_id: opts.stylistId,
-          reason: opts.reason,
-          is_policy_override: !!opts.isPolicyOverride,
-        },
-      });
+      return toAppointment(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/reschedule`, {
+          method: "POST",
+          json: {
+            new_start_at: opts.start,
+            staff_id: opts.stylistId,
+            reason: opts.reason,
+            is_policy_override: !!opts.isPolicyOverride,
+            ...(opts.guestToken ? { guest_token: opts.guestToken } : {}),
+          },
+        }),
+      );
     }
     const db = getDb();
     const a = db.appointments.find((x) => x.id === id);
@@ -1124,22 +1594,40 @@ export const appointmentApi = {
     return delay(a, 350);
   },
 
-  updateStatus: (
+  updateStatus: async (
     id: string,
     opts: {
       status: AppointmentStatus;
       actualDurationMin?: number;
       technicalNote?: string;
+      finalPrice?: number;
       finalServiceAmount?: number;
+      appointmentServiceId?: string;
       reason?: string;
       actorName?: string;
     },
   ): Promise<Appointment> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/status`, {
-        method: "PATCH",
-        json: { to_status: opts.status, reason: opts.reason },
-      });
+      return toAppointment(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/status`, {
+          method: "PATCH",
+          json: {
+            to_status: opts.status,
+            reason: opts.reason,
+            ...(opts.actualDurationMin !== undefined
+              ? { actual_duration_minutes: opts.actualDurationMin }
+              : {}),
+            ...(opts.technicalNote !== undefined ? { technical_note: opts.technicalNote } : {}),
+            ...(opts.finalPrice !== undefined ? { final_price: opts.finalPrice } : {}),
+            ...(opts.finalServiceAmount !== undefined
+              ? { final_service_amount: opts.finalServiceAmount }
+              : {}),
+            ...(opts.appointmentServiceId
+              ? { appointment_service_id: opts.appointmentServiceId }
+              : {}),
+          },
+        }),
+      );
     }
     const db = getDb();
     const a = db.appointments.find((x) => x.id === id);
@@ -1176,7 +1664,7 @@ export const appointmentApi = {
     return delay(a, 300);
   },
 
-  recordPayment: (
+  recordPayment: async (
     id: string,
     opts: {
       transactionType: TransactionType;
@@ -1188,10 +1676,19 @@ export const appointmentApi = {
     },
   ): Promise<Appointment> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/transactions`, {
+      await http<Raw>(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/transactions`, {
         method: "POST",
-        json: opts,
+        json: {
+          transaction_type: opts.transactionType,
+          payment_method: opts.paymentMethod,
+          amount: opts.amount,
+          ...(opts.finalServiceAmount !== undefined
+            ? { final_service_amount: opts.finalServiceAmount }
+            : {}),
+          ...(opts.note ? { note: opts.note } : {}),
+        },
       });
+      return appointmentApi.get(id);
     }
     const db = getDb();
     const a = db.appointments.find((x) => x.id === id);
@@ -1242,7 +1739,7 @@ export const appointmentApi = {
     return delay(a, 300);
   },
 
-  auditEdit: (
+  auditEdit: async (
     id: string,
     opts: {
       finalServiceAmount?: number;
@@ -1253,10 +1750,21 @@ export const appointmentApi = {
     },
   ): Promise<Appointment> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/audit-edit`, {
-        method: "PATCH",
-        json: opts,
-      });
+      return toAppointment(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/appointments/${id}/audit-edit`, {
+          method: "PATCH",
+          json: {
+            ...(opts.finalServiceAmount !== undefined
+              ? { final_service_amount: opts.finalServiceAmount }
+              : {}),
+            ...(opts.actualDurationMin !== undefined
+              ? { actual_duration_minutes: opts.actualDurationMin }
+              : {}),
+            ...(opts.note !== undefined ? { customer_note: opts.note } : {}),
+            reason: opts.reason,
+          },
+        }),
+      );
     }
     const db = getDb();
     const a = db.appointments.find((x) => x.id === id);
@@ -1288,14 +1796,16 @@ export const appointmentApi = {
     return delay(a, 300);
   },
 
-  validateDiscount: (
+  validateDiscount: async (
     code: string,
     subtotal = 0,
     serviceIds: string[] = [],
     customerId?: string,
   ): Promise<Discount> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/discounts/validate${qs({ code })}`);
+      return toDiscount(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/discounts/validate${qs({ code })}`),
+      );
     }
     const d = getDb().discounts.find((x) => x.code === code.trim().toUpperCase());
     if (!d || !d.active) return Promise.reject(new ApiError(404, "کد تخفیف معتبر نیست."));
@@ -1317,13 +1827,112 @@ export const appointmentApi = {
     }
     return delay(d, 250);
   },
+
+  initiateDepositPayment: async (
+    id: string,
+    guestToken?: string,
+  ): Promise<{ transactionId: string; authorityCode: string; amount: number }> => {
+    if (!USE_MOCK) {
+      const res = await http<Raw>(
+        `/api/v1/salons/${SALON_SLUG}/appointments/${id}/payment/initiate`,
+        {
+          method: "POST",
+          json: { ...(guestToken ? { guest_token: guestToken } : {}) },
+        },
+      );
+      return {
+        transactionId: String(res.transaction_id),
+        authorityCode: String(res.authority_code),
+        amount: Number(res.amount ?? 0),
+      };
+    }
+    const a = getDb().appointments.find((x) => x.id === id);
+    if (!a) return Promise.reject(new ApiError(404, "نوبت پیدا نشد."));
+    return delay(
+      {
+        transactionId: `tr-${++seq}`,
+        authorityCode: `MOCK-AUTH-${Date.now()}`,
+        amount: a.requiredDepositAmount || a.totalPrice,
+      },
+      250,
+    );
+  },
+
+  verifyDepositPayment: async (
+    id: string,
+    authorityCode: string,
+    success = true,
+    guestToken?: string,
+  ): Promise<Appointment> => {
+    if (!USE_MOCK) {
+      const raw = await http<Raw>(
+        `/api/v1/salons/${SALON_SLUG}/appointments/${id}/payment/verify`,
+        {
+          method: "POST",
+          json: {
+            authority_code: authorityCode,
+            success,
+            ...(guestToken ? { guest_token: guestToken } : {}),
+          },
+        },
+      );
+      return toAppointment(raw);
+    }
+    const db = getDb();
+    const a = db.appointments.find((x) => x.id === id);
+    if (!a) return Promise.reject(new ApiError(404, "نوبت پیدا نشد."));
+    if (success) {
+      const amt = a.requiredDepositAmount || a.totalPrice;
+      a.transactions.push({
+        id: `tr-${++seq}`,
+        appointmentId: a.id,
+        transactionType: "deposit",
+        paymentMethod: "online_gateway",
+        amount: amt,
+        status: "succeeded",
+        note: "پرداخت آنلاین بیعانه",
+        paidAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      });
+      a.paidAmount += amt;
+      a.paymentStatus = a.paidAmount >= a.totalPrice ? "paid" : "partially_paid";
+      if (a.status === "pending") {
+        a.status = "confirmed";
+        a.statusHistory.push({
+          id: `sh-${++seq}`,
+          eventType: "status_change",
+          fromStatus: "pending",
+          toStatus: "confirmed",
+          reason: "پرداخت آنلاین بیعانه و تایید قطعی نوبت",
+          isPolicyOverride: false,
+          changedByName: a.customerName,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+    return delay(a, 300);
+  },
+
+  getCalendarIcsUrl: (id: string, guestToken?: string): string => {
+    if (USE_MOCK) return "";
+    return `${API_BASE}/api/v1/salons/${SALON_SLUG}/appointments/${id}/calendar.ics${qs({ guest_token: guestToken })}`;
+  },
 };
 
 export const reviewApi = {
-  list: (
+  list: async (
     f: { stylistId?: string; customerId?: string; status?: ReviewStatus | "all" } = {},
   ): Promise<Review[]> => {
-    if (!USE_MOCK) return http(`/api/v1/salons/${SALON_SLUG}/reviews${qs({ ...f })}`);
+    if (!USE_MOCK) {
+      const raw = await http<Raw[]>(
+        `/api/v1/salons/${SALON_SLUG}/reviews${qs({
+          staff_id: f.stylistId,
+          customer_id: f.customerId,
+          status: f.status && f.status !== "all" ? f.status : undefined,
+        })}`,
+      );
+      return raw.map(toReview);
+    }
     let r = getDb().reviews;
     if (f.stylistId) r = r.filter((x) => x.stylistId === f.stylistId);
     if (f.customerId) r = r.filter((x) => x.customerId === f.customerId);
@@ -1331,12 +1940,24 @@ export const reviewApi = {
     return delay([...r].reverse(), 200);
   },
 
-  create: (appointmentId: string, rating: number, comment: string): Promise<Review> => {
+  create: async (
+    appointmentId: string,
+    rating: number,
+    comment: string,
+    appointmentServiceId?: string,
+  ): Promise<Review> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/reviews`, {
-        method: "POST",
-        json: { appointment_id: appointmentId, rating, comment },
-      });
+      return toReview(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/reviews`, {
+          method: "POST",
+          json: {
+            appointment_id: appointmentId,
+            rating,
+            comment,
+            ...(appointmentServiceId ? { appointment_service_id: appointmentServiceId } : {}),
+          },
+        }),
+      );
     }
     const db = getDb();
     const a = db.appointments.find((x) => x.id === appointmentId);
@@ -1344,20 +1965,30 @@ export const reviewApi = {
     if (a.status !== "completed") {
       return Promise.reject(new ApiError(400, "ثبت نظر فقط پس از انجام شدن نوبت امکان‌پذیر است."));
     }
-    if (a.reviewed) {
+    const targetSvc =
+      (appointmentServiceId
+        ? a.services.find((s) => s.id === appointmentServiceId)
+        : a.services[0]) ?? a.services[0];
+    if (
+      targetSvc?.id &&
+      db.reviews.some((rev) => rev.appointmentServiceId === targetSvc.id)
+    ) {
+      return Promise.reject(new ApiError(409, "برای این خدمت قبلاً نظر ثبت کرده‌اید."));
+    }
+    if (!appointmentServiceId && a.reviewed) {
       return Promise.reject(new ApiError(409, "برای این نوبت قبلاً نظر ثبت کرده‌اید."));
     }
     a.reviewed = true;
     const r: Review = {
       id: `r${++seq}`,
       appointmentId,
-      ...(a.services[0]?.id ? { appointmentServiceId: a.services[0].id } : {}),
+      ...(targetSvc?.id ? { appointmentServiceId: targetSvc.id } : {}),
       customerId: a.customerId,
       customerName: a.customerName,
-      stylistId: a.stylistId,
-      stylistName: a.stylistName,
-      ...(a.services[0]?.serviceId ? { serviceId: a.services[0].serviceId } : {}),
-      ...(a.services[0]?.name ? { serviceName: a.services[0].name } : {}),
+      stylistId: targetSvc?.staffId ?? a.stylistId,
+      stylistName: targetSvc?.staffName ?? a.stylistName,
+      ...(targetSvc?.serviceId ? { serviceId: targetSvc.serviceId } : {}),
+      ...(targetSvc?.name ? { serviceName: targetSvc.name } : {}),
       rating,
       comment,
       status: "published",
@@ -1367,7 +1998,7 @@ export const reviewApi = {
     return delay(r, 300);
   },
 
-  moderate: (
+  moderate: async (
     id: string,
     opts: {
       status?: ReviewStatus;
@@ -1377,10 +2008,16 @@ export const reviewApi = {
     },
   ): Promise<Review> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/reviews/${id}`, {
-        method: "PATCH",
-        json: opts,
-      });
+      return toReview(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/reviews/${id}`, {
+          method: "PATCH",
+          json: {
+            ...(opts.status !== undefined ? { status: opts.status } : {}),
+            ...(opts.flaggedReason !== undefined ? { flagged_reason: opts.flaggedReason } : {}),
+            ...(opts.managerReply !== undefined ? { manager_reply: opts.managerReply } : {}),
+          },
+        }),
+      );
     }
     const db = getDb();
     const rev = db.reviews.find((r) => r.id === id);
@@ -1403,24 +2040,93 @@ export const reviewApi = {
 };
 
 export const customerApi = {
-  list: (): Promise<Customer[]> =>
-    USE_MOCK ? delay(getDb().customers, 180) : http(`/api/v1/salons/${SALON_SLUG}/customers`),
-  get: (id: string): Promise<Customer> => {
-    if (!USE_MOCK) return http(`/api/v1/salons/${SALON_SLUG}/customers/${id}`);
+  list: async (): Promise<Customer[]> =>
+    USE_MOCK
+      ? delay(getDb().customers, 180)
+      : (await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/customers`)).map(toCustomer),
+  get: async (id: string): Promise<Customer> => {
+    if (!USE_MOCK) {
+      return toCustomer(await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/${id}`));
+    }
     const c = getDb().customers.find((x) => x.id === id);
     return c ? delay(c) : Promise.reject(new ApiError(404, "مشتری پیدا نشد."));
   },
-  updateProfile: (patch: {
+  getMyProfile: async (): Promise<Customer> => {
+    if (!USE_MOCK) {
+      return toCustomer(await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/me`));
+    }
+    const sess = readSession();
+    const db = getDb();
+    const c =
+      db.customers.find(
+        (x) =>
+          x.id === sess?.user.id ||
+          (sess?.user.phone && normalizePhoneInput(x.phone) === normalizePhoneInput(sess.user.phone)),
+      ) ?? {
+        id: sess?.user.id ?? "c1",
+        name: sess?.user.name ?? "مشتری",
+        phone: sess?.user.phone ?? "",
+        role: "customer" as const,
+        visits: 0,
+        totalSpent: 0,
+        marketingOptIn: sess?.user.marketingOptIn ?? false,
+        isBlocked: false,
+        customerNotes: [],
+        joinedAt: new Date().toISOString(),
+      };
+    return delay(c, 150);
+  },
+  updateMyProfile: async (patch: {
+    name?: string;
+    marketingOptIn?: boolean;
+  }): Promise<Customer> => {
+    if (!USE_MOCK) {
+      return toCustomer(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/me`, {
+          method: "PATCH",
+          json: {
+            ...(patch.name !== undefined ? { full_name: patch.name } : {}),
+            ...(patch.marketingOptIn !== undefined ? { marketing_opt_in: patch.marketingOptIn } : {}),
+          },
+        }),
+      );
+    }
+    const sess = readSession();
+    return customerApi.updateProfile({
+      id: sess?.user.id ?? "c1",
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.marketingOptIn !== undefined ? { marketingOptIn: patch.marketingOptIn } : {}),
+    });
+  },
+  requestMyDataDeletion: async (): Promise<Customer> => {
+    if (!USE_MOCK) {
+      return toCustomer(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/me/deletion-request`, {
+          method: "POST",
+        }),
+      );
+    }
+    const sess = readSession();
+    return customerApi.requestDataDeletion(sess?.user.id ?? "c1");
+  },
+  updateProfile: async (patch: {
     id: string;
     name?: string;
     phone?: string;
     marketingOptIn?: boolean;
   }): Promise<Customer> => {
-    if (!USE_MOCK)
-      return http(`/api/v1/salons/${SALON_SLUG}/customers/${patch.id}`, {
-        method: "PATCH",
-        json: patch,
-      });
+    if (!USE_MOCK) {
+      return toCustomer(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/${patch.id}`, {
+          method: "PATCH",
+          json: {
+            ...(patch.name !== undefined ? { full_name: patch.name } : {}),
+            ...(patch.phone !== undefined ? { phone_number: patch.phone } : {}),
+            ...(patch.marketingOptIn !== undefined ? { marketing_opt_in: patch.marketingOptIn } : {}),
+          },
+        }),
+      );
+    }
     const db = getDb();
     const c = db.customers.find((x) => x.id === patch.id);
     if (!c) return Promise.reject(new ApiError(404, "مشتری پیدا نشد."));
@@ -1429,15 +2135,23 @@ export const customerApi = {
     if (patch.marketingOptIn !== undefined) c.marketingOptIn = patch.marketingOptIn;
     return delay(c, 250);
   },
-  addNote: (
+  addNote: async (
     customerId: string,
     opts: { content: string; visibility: NoteVisibility; authorName: string },
   ): Promise<CustomerNote> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/customers/${customerId}/notes`, {
+      const raw = await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/${customerId}/notes`, {
         method: "POST",
-        json: opts,
+        json: { content: opts.content, visibility: opts.visibility },
       });
+      return {
+        id: String(raw.id),
+        customerId,
+        authorName: opts.authorName,
+        visibility: (raw.visibility ?? opts.visibility) as NoteVisibility,
+        content: String(raw.content ?? opts.content),
+        createdAt: new Date().toISOString(),
+      };
     }
     const db = getDb();
     const c = db.customers.find((x) => x.id === customerId);
@@ -1453,16 +2167,18 @@ export const customerApi = {
     c.customerNotes.unshift(note);
     return delay(note, 250);
   },
-  toggleBlock: (
+  toggleBlock: async (
     customerId: string,
     isBlocked: boolean,
     actorName = "مدیر سالن",
   ): Promise<Customer> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/customers/${customerId}/block`, {
-        method: "PATCH",
-        json: { is_blocked: isBlocked },
-      });
+      return toCustomer(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/${customerId}/block`, {
+          method: "PATCH",
+          json: { is_blocked: isBlocked },
+        }),
+      );
     }
     const db = getDb();
     const c = db.customers.find((x) => x.id === customerId);
@@ -1477,11 +2193,13 @@ export const customerApi = {
     );
     return delay(c, 250);
   },
-  requestDataDeletion: (customerId: string): Promise<Customer> => {
+  requestDataDeletion: async (customerId: string): Promise<Customer> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/customers/${customerId}/deletion-request`, {
-        method: "POST",
-      });
+      return toCustomer(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/customers/${customerId}/deletion-request`, {
+          method: "POST",
+        }),
+      );
     }
     const db = getDb();
     const c = db.customers.find((x) => x.id === customerId);
@@ -1499,16 +2217,19 @@ export const customerApi = {
 };
 
 export const discountApi = {
-  list: (): Promise<Discount[]> =>
-    USE_MOCK ? delay(getDb().discounts, 160) : http(`/api/v1/salons/${SALON_SLUG}/discounts`),
-  save: (d: Discount, actorName = "مدیر سالن"): Promise<Discount> => {
+  list: async (): Promise<Discount[]> =>
+    USE_MOCK
+      ? delay(getDb().discounts, 160)
+      : (await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/discounts`)).map(toDiscount),
+  save: async (d: Discount, actorName = "مدیر سالن"): Promise<Discount> => {
     if (!USE_MOCK) {
-      return http(
+      const raw = await http<Raw>(
         d.id
           ? `/api/v1/salons/${SALON_SLUG}/discounts/${d.id}`
           : `/api/v1/salons/${SALON_SLUG}/discounts`,
-        { method: d.id ? "PUT" : "POST", json: d },
+        { method: d.id ? "PUT" : "POST", json: toDiscountPayload(d) },
       );
+      return toDiscount(raw);
     }
     const db = getDb();
     if (!d.id) {
@@ -1523,12 +2244,18 @@ export const discountApi = {
     appendAudit(actorName, "discount_updated", "discounts", d.id, `ویرایش تخفیف ${d.code}`);
     return delay(d, 250);
   },
-  toggleActive: (id: string, active: boolean, actorName = "مدیر سالن"): Promise<Discount> => {
+  toggleActive: async (
+    id: string,
+    active: boolean,
+    actorName = "مدیر سالن",
+  ): Promise<Discount> => {
     if (!USE_MOCK) {
-      return http(`/api/v1/salons/${SALON_SLUG}/discounts/${id}/active`, {
-        method: "PATCH",
-        json: { is_active: active },
-      });
+      return toDiscount(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/discounts/${id}/active`, {
+          method: "PATCH",
+          json: { is_active: active },
+        }),
+      );
     }
     const db = getDb();
     const d = db.discounts.find((x) => x.id === id);
@@ -1546,8 +2273,12 @@ export const discountApi = {
 };
 
 export const analyticsApi = {
-  dashboard: (range: "today" | "week" | "month" = "week"): Promise<DashboardStats> => {
-    if (!USE_MOCK) return http(`/api/v1/salons/${SALON_SLUG}/reports/dashboard${qs({ range })}`);
+  dashboard: async (range: "today" | "week" | "month" = "week"): Promise<DashboardStats> => {
+    if (!USE_MOCK) {
+      return toDashboardStats(
+        await http<Raw>(`/api/v1/salons/${SALON_SLUG}/reports/dashboard${qs({ range })}`),
+      );
+    }
     const db = getDb();
     const now = new Date();
     const days = range === "today" ? 1 : range === "week" ? 7 : 30;
@@ -1697,10 +2428,14 @@ export const analyticsApi = {
 };
 
 export const auditApi = {
-  listLogs: (): Promise<AuditLog[]> =>
-    USE_MOCK ? delay(getDb().auditLogs, 150) : http(`/api/v1/salons/${SALON_SLUG}/audit-logs`),
-  listNotifications: (recipientPhone?: string): Promise<OperationalNotification[]> => {
-    if (!USE_MOCK) return http(`/api/v1/salons/${SALON_SLUG}/notifications`);
+  listLogs: async (): Promise<AuditLog[]> =>
+    USE_MOCK
+      ? delay(getDb().auditLogs, 150)
+      : (await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/audit-logs`)).map(toAuditLog),
+  listNotifications: async (recipientPhone?: string): Promise<OperationalNotification[]> => {
+    if (!USE_MOCK) {
+      return (await http<Raw[]>(`/api/v1/salons/${SALON_SLUG}/notifications`)).map(toNotification);
+    }
     const list = getDb().notifications;
     const filtered = recipientPhone
       ? list.filter(
@@ -1708,5 +2443,55 @@ export const auditApi = {
         )
       : list;
     return delay(filtered, 150);
+  },
+  processReminders: async (): Promise<{ queuedReminders: number }> => {
+    if (!USE_MOCK) {
+      const res = await http<Raw>(`/api/v1/salons/${SALON_SLUG}/notifications/process-reminders`, {
+        method: "POST",
+      });
+      return { queuedReminders: Number(res.queued_reminders ?? 0) };
+    }
+    return delay({ queuedReminders: 1 }, 200);
+  },
+};
+
+const AI_UNAVAILABLE_MSG = "این قابلیت هنوز در دسترس نیست";
+
+export const aiApi = {
+  detectServices: async (text: string): Promise<never> => {
+    if (!USE_MOCK) {
+      await http(`/api/v1/salons/${SALON_SLUG}/ai/detect-services`, {
+        method: "POST",
+        json: { text },
+      });
+    }
+    throw new ApiError(501, AI_UNAVAILABLE_MSG, "FEATURE_NOT_AVAILABLE");
+  },
+  estimate: async (serviceIds: string[], modifierIds: string[] = []): Promise<never> => {
+    if (!USE_MOCK) {
+      await http(`/api/v1/salons/${SALON_SLUG}/ai/estimate`, {
+        method: "POST",
+        json: { service_ids: serviceIds, modifier_ids: modifierIds },
+      });
+    }
+    throw new ApiError(501, AI_UNAVAILABLE_MSG, "FEATURE_NOT_AVAILABLE");
+  },
+  customerSummary: async (customerId: string): Promise<never> => {
+    if (!USE_MOCK) {
+      await http(`/api/v1/salons/${SALON_SLUG}/ai/customer-summary`, {
+        method: "POST",
+        json: { customer_id: customerId },
+      });
+    }
+    throw new ApiError(501, AI_UNAVAILABLE_MSG, "FEATURE_NOT_AVAILABLE");
+  },
+  campaignDraft: async (audience: string, goal: string): Promise<never> => {
+    if (!USE_MOCK) {
+      await http(`/api/v1/salons/${SALON_SLUG}/ai/campaign-draft`, {
+        method: "POST",
+        json: { audience, goal },
+      });
+    }
+    throw new ApiError(501, AI_UNAVAILABLE_MSG, "FEATURE_NOT_AVAILABLE");
   },
 };

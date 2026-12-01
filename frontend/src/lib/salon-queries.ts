@@ -61,6 +61,17 @@ export const customersQuery = queryOptions({
   queryFn: customerApi.list,
 });
 
+export const myCustomerProfileQuery = queryOptions({
+  queryKey: ["my-customer-profile"],
+  queryFn: customerApi.getMyProfile,
+});
+
+export const timeOffsQuery = (staffId?: string) =>
+  queryOptions({
+    queryKey: ["time-offs", staffId ?? "all"],
+    queryFn: () => stylistApi.listTimeOffs(staffId),
+  });
+
 export const discountsQuery = queryOptions({
   queryKey: ["discounts"],
   queryFn: discountApi.list,

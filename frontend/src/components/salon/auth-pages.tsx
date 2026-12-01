@@ -6,10 +6,13 @@ import {
   CalendarCheck2,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Lock,
+  Scissors,
   Search,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   UserRound,
 } from "lucide-react";
@@ -17,6 +20,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -28,7 +32,7 @@ import { BrandMark, SALON_NAME } from "./brand";
 import { FadeContent, ShinyPill, SpotlightCard } from "./reactbits";
 import { StatusBadge } from "./common";
 import { appointmentApi, authApi } from "@/lib/api";
-import { USE_MOCK } from "@/lib/api/client";
+import { readGuestToken, USE_MOCK } from "@/lib/api/client";
 import { saveSession, useSession } from "@/lib/session";
 import { dateLong, price, time } from "@/lib/format";
 import type { Appointment, Role } from "@/lib/types";
@@ -37,9 +41,10 @@ import hairImg from "@/assets/hair.jpg";
 
 function GuestTrackDialog() {
   const [code, setCode] = useState("");
+  const [guestToken, setGuestToken] = useState("");
   const [found, setFound] = useState<Appointment | null>(null);
   const track = useMutation({
-    mutationFn: () => appointmentApi.trackByCode(code),
+    mutationFn: () => appointmentApi.trackByCode(code, guestToken || readGuestToken(code)),
     onSuccess: (a) => setFound(a),
     onError: (e) => {
       setFound(null);
@@ -60,25 +65,42 @@ function GuestTrackDialog() {
           <DialogTitle>پیگیری نوبت مهمان</DialogTitle>
         </DialogHeader>
         <p className="text-xs leading-6 text-muted-foreground">
-          اگر بدون حساب کاربری نوبت ثبت کرده‌اید، کد رهگیری خود (مثلاً RS-48247) را وارد کنید.
+          اگر بدون حساب کاربری نوبت ثبت کرده‌اید، کد رهگیری (مثلاً RS-48247) و در صورت نیاز توکن مهمان را وارد کنید.
         </p>
         <form
-          className="mt-2 flex gap-2"
+          className="mt-2 space-y-2"
           onSubmit={(e) => {
             e.preventDefault();
             if (code.trim()) track.mutate();
           }}
         >
-          <Input
-            dir="ltr"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="RS-48247"
-            aria-label="کد رهگیری"
-          />
-          <Button type="submit" disabled={!code.trim() || track.isPending}>
-            {track.isPending ? <Loader2 className="size-4 animate-spin" /> : "جستجو"}
-          </Button>
+          <div className="flex gap-2">
+            <Input
+              dir="ltr"
+              value={code}
+              onChange={(e) => {
+                const v = e.target.value;
+                setCode(v);
+                const saved = readGuestToken(v);
+                if (saved && !guestToken) setGuestToken(saved);
+              }}
+              placeholder="RS-48247"
+              aria-label="کد رهگیری"
+            />
+            <Button type="submit" disabled={!code.trim() || track.isPending}>
+              {track.isPending ? <Loader2 className="size-4 animate-spin" /> : "جستجو"}
+            </Button>
+          </div>
+          {!USE_MOCK && (
+            <Input
+              dir="ltr"
+              value={guestToken}
+              onChange={(e) => setGuestToken(e.target.value)}
+              placeholder="توکن دسترسی مهمان (دریافتی هنگام رزرو)"
+              aria-label="توکن مهمان"
+              className="text-xs"
+            />
+          )}
         </form>
         {found && (
           <div className="mt-3 rounded-md border bg-card p-4 text-xs">
@@ -98,13 +120,16 @@ function GuestTrackDialog() {
   );
 }
 
+const roleDashboardRoute = (r: Role) =>
+  r === "admin" ? "/admin" : r === "stylist" ? "/stylist" : "/";
+
 function AuthFrame({ mode, children }: { mode: "login" | "signup"; children: React.ReactNode }) {
   const navigate = useNavigate();
   const { ready, session } = useSession();
 
   useEffect(() => {
     if (!ready || !session) return;
-    void navigate({ to: session.user.role === "admin" ? "/admin" : "/", replace: true });
+    void navigate({ to: roleDashboardRoute(session.user.role), replace: true });
   }, [ready, session, navigate]);
 
   return (
@@ -148,17 +173,23 @@ function AuthFrame({ mode, children }: { mode: "login" | "signup"; children: Rea
             {USE_MOCK && (
               <div className="rounded-md border border-gold/40 bg-card/85 p-4 text-[11px] leading-6">
                 <p className="font-semibold text-foreground">اطلاعات ورود آزمایشی (پیش‌نمایش):</p>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
                   <div className="rounded-sm bg-muted/70 px-3 py-2">
-                    <span className="block font-medium text-primary">پنل مدیر (ادمین):</span>
+                    <span className="block font-medium text-primary">مدیر سالن:</span>
                     <span className="text-muted-foreground" dir="ltr">
-                      user: <strong>admin</strong> · pass: <strong>admin</strong>
+                      <strong>admin</strong> / <strong>admin</strong>
                     </span>
                   </div>
                   <div className="rounded-sm bg-muted/70 px-3 py-2">
-                    <span className="block font-medium text-primary">پنل کاربر (مشتری):</span>
+                    <span className="block font-medium text-primary">آرایشگر:</span>
                     <span className="text-muted-foreground" dir="ltr">
-                      user: <strong>user</strong> · pass: <strong>user1234</strong>
+                      <strong>stylist</strong> / <strong>stylist1234</strong>
+                    </span>
+                  </div>
+                  <div className="rounded-sm bg-muted/70 px-3 py-2">
+                    <span className="block font-medium text-primary">مشتری:</span>
+                    <span className="text-muted-foreground" dir="ltr">
+                      <strong>user</strong> / <strong>user1234</strong>
                     </span>
                   </div>
                 </div>
@@ -187,25 +218,72 @@ function AuthFrame({ mode, children }: { mode: "login" | "signup"; children: Rea
 export function LoginPage() {
   const navigate = useNavigate();
   const [role, setRole] = useState<Role>("customer");
+  const [authMethod, setAuthMethod] = useState<"password" | "otp">("password");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
+
+  // OTP state
+  const [otpPhone, setOtpPhone] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [otpFullName, setOtpFullName] = useState("");
+
   const [errorMsg, setErrorMsg] = useState("");
+
+  const loginSuccess = (session: Awaited<ReturnType<typeof authApi.login>>) => {
+    saveSession(session);
+    toast.success(
+      session.user.role === "admin"
+        ? "ورود به پنل مدیریت با موفقیت انجام شد."
+        : session.user.role === "stylist"
+          ? `خوش آمدید ${session.user.name} (پنل آرایشگر)`
+          : `خوش آمدید ${session.user.name}!`,
+    );
+    void navigate({
+      to: roleDashboardRoute(session.user.role),
+      replace: true,
+    });
+  };
 
   const loginMutation = useMutation({
     mutationFn: () => authApi.login({ role, username, password }),
-    onSuccess: (session) => {
-      saveSession(session);
-      toast.success(
-        session.user.role === "admin"
-          ? "ورود به پنل مدیریت با موفقیت انجام شد."
-          : `خوش آمدید ${session.user.name}!`,
-      );
-      void navigate({
-        to: session.user.role === "admin" ? "/admin" : "/",
-        replace: true,
-      });
+    onSuccess: loginSuccess,
+    onError: (err) => {
+      setErrorMsg(err.message);
+      toast.error(err.message);
     },
+  });
+
+  const requestOtpMutation = useMutation({
+    mutationFn: () => authApi.requestOtp({ phone: otpPhone, purpose: "login" }),
+    onSuccess: (res) => {
+      setOtpSent(true);
+      setDevOtpHint(res.devOtpCode ?? null);
+      setErrorMsg("");
+      toast.success(
+        res.devOtpCode
+          ? `کد تایید آزمایشی تولید شد: ${res.devOtpCode}`
+          : "کد تایید ارسال شد.",
+      );
+    },
+    onError: (err) => {
+      setErrorMsg(err.message);
+      toast.error(err.message);
+    },
+  });
+
+  const verifyOtpMutation = useMutation({
+    mutationFn: () =>
+      authApi.verifyOtp({
+        role,
+        phone: otpPhone,
+        code: otpCode,
+        purpose: "login",
+        ...(otpFullName.trim() ? { fullName: otpFullName.trim() } : {}),
+      }),
+    onSuccess: loginSuccess,
     onError: (err) => {
       setErrorMsg(err.message);
       toast.error(err.message);
@@ -215,30 +293,54 @@ export function LoginPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
-    if (!username.trim() || !password) {
-      setErrorMsg("لطفاً نام کاربری و رمز عبور را وارد کنید.");
+    if (authMethod === "password") {
+      if (!username.trim() || !password) {
+        setErrorMsg("لطفاً نام کاربری و رمز عبور را وارد کنید.");
+        return;
+      }
+      loginMutation.mutate();
       return;
     }
-    loginMutation.mutate();
+
+    if (!otpSent) {
+      if (!otpPhone.trim()) {
+        setErrorMsg("لطفاً شماره موبایل را وارد کنید.");
+        return;
+      }
+      requestOtpMutation.mutate();
+    } else {
+      if (!otpCode.trim()) {
+        setErrorMsg("لطفاً کد تایید ۶ رقمی را وارد کنید.");
+        return;
+      }
+      verifyOtpMutation.mutate();
+    }
   };
+
+  const rolePlaceholder =
+    role === "admin"
+      ? "admin"
+      : role === "stylist"
+        ? "stylist یا 09120000002"
+        : "user یا 09121234567";
 
   return (
     <AuthFrame mode="login">
-      <div className="mb-6 flex items-center justify-between border-b pb-4">
+      <div className="mb-5 flex items-center justify-between border-b pb-4">
         <div>
           <h2 className="text-xl font-bold text-foreground">ورود به حساب کاربری</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            ابتدا نقش خود را انتخاب کرده و سپس مشخصات را وارد نمایید.
+            نقش خود را انتخاب کنید و با نام کاربری/رمز عبور یا کد یک‌بارمصرف (OTP) وارد شوید.
           </p>
         </div>
         <Lock className="size-5 text-gold" />
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Role Picker */}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Role Picker (3 roles) */}
         <div>
           <span className="mb-2 block text-xs font-medium text-foreground">انتخاب نقش کاربری</span>
-          <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="نقش کاربری">
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="نقش کاربری">
             <button
               type="button"
               role="radio"
@@ -248,15 +350,35 @@ export function LoginPage() {
                 setErrorMsg("");
               }}
               className={cn(
-                "flex flex-col items-center gap-2 rounded-md border p-4 text-center transition-all cursor-pointer",
+                "flex flex-col items-center gap-1.5 rounded-md border p-3 text-center transition-all cursor-pointer",
                 role === "customer"
                   ? "border-primary bg-secondary/50 text-primary shadow-sm"
                   : "border-border bg-background/60 text-muted-foreground hover:bg-muted/60",
               )}
             >
-              <UserRound className="size-5" />
-              <span className="text-xs font-semibold">کاربر (مشتری)</span>
-              <span className="text-[10px] opacity-80">رزرو و پیگیری نوبت‌ها</span>
+              <UserRound className="size-4" />
+              <span className="text-xs font-semibold">مشتری</span>
+              <span className="text-[10px] opacity-80">رزرو نوبت</span>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={role === "stylist"}
+              onClick={() => {
+                setRole("stylist");
+                setErrorMsg("");
+              }}
+              className={cn(
+                "flex flex-col items-center gap-1.5 rounded-md border p-3 text-center transition-all cursor-pointer",
+                role === "stylist"
+                  ? "border-primary bg-secondary/50 text-primary shadow-sm"
+                  : "border-border bg-background/60 text-muted-foreground hover:bg-muted/60",
+              )}
+            >
+              <Scissors className="size-4" />
+              <span className="text-xs font-semibold">آرایشگر</span>
+              <span className="text-[10px] opacity-80">برنامه کاری</span>
             </button>
 
             <button
@@ -268,57 +390,158 @@ export function LoginPage() {
                 setErrorMsg("");
               }}
               className={cn(
-                "flex flex-col items-center gap-2 rounded-md border p-4 text-center transition-all cursor-pointer",
+                "flex flex-col items-center gap-1.5 rounded-md border p-3 text-center transition-all cursor-pointer",
                 role === "admin"
                   ? "border-primary bg-secondary/50 text-primary shadow-sm"
                   : "border-border bg-background/60 text-muted-foreground hover:bg-muted/60",
               )}
             >
-              <ShieldCheck className="size-5" />
-              <span className="text-xs font-semibold">مدیر سالن (ادمین)</span>
-              <span className="text-[10px] opacity-80">مدیریت کامل و گزارش‌ها</span>
+              <ShieldCheck className="size-4" />
+              <span className="text-xs font-semibold">مدیر سالن</span>
+              <span className="text-[10px] opacity-80">مدیریت کامل</span>
             </button>
           </div>
         </div>
 
-        {/* Username */}
-        <label className="block text-xs font-medium text-foreground">
-          {role === "admin" ? "نام کاربری مدیر" : "نام کاربری یا شماره موبایل"}
-          <Input
-            dir="ltr"
-            autoComplete="username"
-            className="mt-2 bg-background text-left"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder={role === "admin" ? "admin" : "user یا 09121234567"}
-            required
-          />
-        </label>
+        {/* Auth method tabs */}
+        <Tabs
+          value={authMethod}
+          onValueChange={(v) => {
+            setAuthMethod(v as "password" | "otp");
+            setErrorMsg("");
+          }}
+        >
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="password" className="gap-1.5 text-xs">
+              <KeyRound className="size-3.5" />
+              نام کاربری و رمز عبور
+            </TabsTrigger>
+            <TabsTrigger value="otp" className="gap-1.5 text-xs">
+              <Smartphone className="size-3.5" />
+              کد تایید (OTP)
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-        {/* Password */}
-        <label className="block text-xs font-medium text-foreground">
-          رمز عبور
-          <div className="relative mt-2">
-            <Input
-              dir="ltr"
-              type={showPass ? "text" : "password"}
-              autoComplete="current-password"
-              className="bg-background pl-10 text-left"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-            />
-            <button
-              type="button"
-              onClick={() => setShowPass(!showPass)}
-              aria-label={showPass ? "پنهان کردن رمز عبور" : "نمایش رمز عبور"}
-              className="absolute left-3 top-2.5 text-muted-foreground hover:text-foreground"
-            >
-              {showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
+        {authMethod === "password" ? (
+          <>
+            <label className="block text-xs font-medium text-foreground">
+              نام کاربری یا شماره موبایل
+              <Input
+                dir="ltr"
+                autoComplete="username"
+                className="mt-2 bg-background text-left"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={rolePlaceholder}
+                required
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-foreground">
+              رمز عبور
+              <div className="relative mt-2">
+                <Input
+                  dir="ltr"
+                  type={showPass ? "text" : "password"}
+                  autoComplete="current-password"
+                  className="bg-background pl-10 text-left"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass(!showPass)}
+                  aria-label={showPass ? "پنهان کردن رمز عبور" : "نمایش رمز عبور"}
+                  className="absolute left-3 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  {showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+            </label>
+          </>
+        ) : (
+          <div className="space-y-3">
+            <label className="block text-xs font-medium text-foreground">
+              شماره موبایل
+              <div className="mt-1.5 flex gap-2">
+                <Input
+                  dir="ltr"
+                  type="tel"
+                  className="bg-background text-left"
+                  value={otpPhone}
+                  onChange={(e) => setOtpPhone(e.target.value)}
+                  placeholder="09123456789"
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!otpPhone.trim() || requestOtpMutation.isPending}
+                  onClick={() => requestOtpMutation.mutate()}
+                >
+                  {requestOtpMutation.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : otpSent ? (
+                    "ارسال مجدد"
+                  ) : (
+                    "دریافت کد"
+                  )}
+                </Button>
+              </div>
+            </label>
+
+            {devOtpHint && (
+              <div className="flex items-center justify-between rounded-md border border-gold/50 bg-accent/50 px-3 py-2 text-xs">
+                <span>
+                  کد OTP آزمایشی (بدون پیامک):{" "}
+                  <strong dir="ltr" className="font-mono text-sm text-primary">
+                    {devOtpHint}
+                  </strong>
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 text-[11px]"
+                  onClick={() => setOtpCode(devOtpHint)}
+                >
+                  درج خودکار
+                </Button>
+              </div>
+            )}
+
+            {otpSent && (
+              <>
+                <label className="block text-xs font-medium text-foreground">
+                  کد تایید ۶ رقمی
+                  <Input
+                    dir="ltr"
+                    className="mt-1.5 bg-background text-center font-mono tracking-widest"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="123456"
+                    maxLength={8}
+                    required
+                  />
+                </label>
+                {role === "customer" && (
+                  <label className="block text-xs font-medium text-foreground">
+                    نام و نام خانوادگی (اختیاری، برای ثبت‌نام اولیه)
+                    <Input
+                      className="mt-1.5 bg-background"
+                      value={otpFullName}
+                      onChange={(e) => setOtpFullName(e.target.value)}
+                      placeholder="مثلاً: مهسا کریمی"
+                    />
+                  </label>
+                )}
+              </>
+            )}
           </div>
-        </label>
+        )}
 
         {errorMsg && (
           <div
@@ -329,13 +552,29 @@ export function LoginPage() {
           </div>
         )}
 
-        <Button type="submit" className="h-11 w-full gap-2" disabled={loginMutation.isPending}>
-          {loginMutation.isPending ? (
+        <Button
+          type="submit"
+          className="h-11 w-full gap-2"
+          disabled={
+            loginMutation.isPending || requestOtpMutation.isPending || verifyOtpMutation.isPending
+          }
+        >
+          {loginMutation.isPending ||
+          requestOtpMutation.isPending ||
+          verifyOtpMutation.isPending ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
             <ArrowLeft className="size-4" />
           )}
-          <span>{role === "admin" ? "ورود به پنل مدیریت" : "ورود به سامانه رزرو"}</span>
+          <span>
+            {authMethod === "otp" && !otpSent
+              ? "دریافت کد تایید یک‌بارمصرف"
+              : role === "admin"
+                ? "ورود به پنل مدیریت"
+                : role === "stylist"
+                  ? "ورود به پنل آرایشگر"
+                  : "ورود به سامانه رزرو"}
+          </span>
         </Button>
 
         <div className="border-t pt-4 text-center text-xs text-muted-foreground">

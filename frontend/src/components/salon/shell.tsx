@@ -18,6 +18,9 @@ import {
   ArrowUpLeft,
   Heart,
   Loader2,
+  Scissors,
+  Clock3,
+  Star,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Brand, BrandMark } from "./brand";
@@ -38,6 +41,12 @@ const customerLinks = [
   { to: "/profile", label: "پروفایل و تنظیمات", icon: UserRound },
 ] as const;
 
+const stylistLinks = [
+  { to: "/stylist", label: "برنامه روزانه و نوبت‌ها", icon: Scissors },
+  { to: "/stylist/schedule", label: "ساعات حضور و مرخصی", icon: Clock3 },
+  { to: "/stylist/reviews", label: "نظرات مشتریان", icon: Star },
+] as const;
+
 const adminLinks = [
   { to: "/admin", label: "پیشخوان و گزارش‌ها", icon: ChartNoAxesCombined },
   { to: "/admin/appointments", label: "نوبت‌ها و پذیرش", icon: CalendarDays },
@@ -47,6 +56,9 @@ const adminLinks = [
   { to: "/admin/customers", label: "مشتریان و نظرات", icon: MessageSquare },
   { to: "/admin/settings", label: "تنظیمات و ممیزی", icon: SlidersHorizontal },
 ] as const;
+
+const roleHome = (role: Role) =>
+  role === "admin" ? "/admin" : role === "stylist" ? "/stylist" : "/";
 
 export function Shell({
   children,
@@ -71,28 +83,19 @@ export function Shell({
     enabled: ready && !!session,
   });
 
-  // Strict route guard: require login first; enforce admin vs customer isolation
+  // Strict route guard: require login first; enforce customer / stylist / admin isolation
   useEffect(() => {
     if (!ready) return;
     if (!session) {
       void navigate({ to: "/login", replace: true });
       return;
     }
-    if (requiredRole === "admin" && session.user.role !== "admin") {
-      void navigate({ to: "/", replace: true });
-      return;
-    }
-    if (requiredRole === "customer" && session.user.role === "admin") {
-      void navigate({ to: "/admin", replace: true });
+    if (session.user.role !== requiredRole) {
+      void navigate({ to: roleHome(session.user.role), replace: true });
     }
   }, [ready, session, requiredRole, navigate]);
 
-  if (
-    !ready ||
-    !session ||
-    (requiredRole === "admin" && session.user.role !== "admin") ||
-    (requiredRole === "customer" && session.user.role === "admin")
-  ) {
+  if (!ready || !session || session.user.role !== requiredRole) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background text-muted-foreground">
         <BrandMark className="size-10" />
@@ -104,12 +107,17 @@ export function Shell({
     );
   }
 
-  const links = activeRole === "admin" ? adminLinks : customerLinks;
+  const links =
+    activeRole === "admin"
+      ? adminLinks
+      : activeRole === "stylist"
+        ? stylistLinks
+        : customerLinks;
   const mobileBottomLinks = links.slice(0, 4);
   const name = session.user.name;
 
   const isActiveLink = (to: string) => {
-    if (to === "/" || to === "/admin") return pathname === to;
+    if (to === "/" || to === "/admin" || to === "/stylist") return pathname === to;
     return pathname === to || pathname.startsWith(`${to}/`);
   };
 
@@ -136,7 +144,7 @@ export function Shell({
         />
 
         <div className="flex items-center justify-between px-6 py-7">
-          <Brand to={activeRole === "admin" ? "/admin" : "/"} />
+          <Brand to={roleHome(activeRole)} />
           <Button
             size="icon"
             variant="ghost"
@@ -149,7 +157,11 @@ export function Shell({
         </div>
 
         <p className="px-6 pb-3 text-[11px] font-medium text-muted-foreground">
-          {activeRole === "admin" ? "پنل مدیریت سالن · نسخه ۱.۰" : "زیبایی، به وقت شما"}
+          {activeRole === "admin"
+            ? "پنل مدیریت سالن · نسخه ۱.۰"
+            : activeRole === "stylist"
+              ? "پنل تخصصی آرایشگر · نسخه ۱.۰"
+              : "زیبایی، به وقت شما"}
         </p>
 
         <nav className="space-y-1 px-3">
@@ -179,12 +191,18 @@ export function Shell({
           <div className="mb-5 border-b pb-4 text-center">
             <Heart className="mx-auto mb-2 size-5 text-gold" />
             <p className="text-xs font-medium">
-              {activeRole === "admin" ? "مدیریت یکپارچه آتلیه ماهرو" : "کمی زمان برای خودت"}
+              {activeRole === "admin"
+                ? "مدیریت یکپارچه آتلیه ماهرو"
+                : activeRole === "stylist"
+                  ? "برنامه روزانه و اجرای خدمات"
+                  : "کمی زمان برای خودت"}
             </p>
             <p className="mt-1 text-[10px] text-muted-foreground">
               {activeRole === "admin"
                 ? "کنترل ظرفیت، نوبت‌ها و گزارش‌های واقعی"
-                : "ما به زیبایی طبیعی شما باور داریم."}
+                : activeRole === "stylist"
+                  ? "ثبت زمان واقعی کار و مدیریت مرخصی"
+                  : "ما به زیبایی طبیعی شما باور داریم."}
             </p>
           </div>
 
@@ -193,7 +211,11 @@ export function Shell({
             <div className="min-w-0 text-right">
               <span className="block truncate text-xs font-medium">{name}</span>
               <span className="text-[10px] text-muted-foreground">
-                {activeRole === "admin" ? "مدیر سالن" : "مشتری ماهرو"}
+                {activeRole === "admin"
+                  ? "مدیر سالن"
+                  : activeRole === "stylist"
+                    ? "آرایشگر سالن"
+                    : "مشتری ماهرو"}
               </span>
             </div>
           </div>
@@ -236,7 +258,11 @@ export function Shell({
               {dateLong(new Date())}
             </span>
             <span className="text-xs text-muted-foreground sm:hidden">
-              {activeRole === "admin" ? "مدیریت ماهرو" : "ماهرو، همراه زیبایی شما"}
+              {activeRole === "admin"
+                ? "مدیریت ماهرو"
+                : activeRole === "stylist"
+                  ? "پنل آرایشگر"
+                  : "ماهرو، همراه زیبایی شما"}
             </span>
           </div>
 
@@ -257,6 +283,13 @@ export function Shell({
               <Button asChild size="sm" className="h-9">
                 <Link to="/admin/appointments" search={{ walkin: "1" }}>
                   <span>نوبت حضوری/تلفنی</span>
+                  <ArrowUpLeft className="size-4" />
+                </Link>
+              </Button>
+            ) : activeRole === "stylist" ? (
+              <Button asChild size="sm" className="h-9" variant="outline">
+                <Link to="/stylist/schedule">
+                  <span>اعلام مرخصی</span>
                   <ArrowUpLeft className="size-4" />
                 </Link>
               </Button>

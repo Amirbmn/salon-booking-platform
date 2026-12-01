@@ -1,7 +1,17 @@
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ArrowLeft, CalendarClock, CalendarDays, Loader2, Star, XCircle } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarClock,
+  CalendarDays,
+  CalendarPlus,
+  CreditCard,
+  Download,
+  Loader2,
+  Star,
+  XCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,22 +25,28 @@ import {
 } from "@/components/ui/dialog";
 import { appointmentQuery, appointmentsQuery, localDay, reviewsQuery } from "@/lib/salon-queries";
 import { appointmentApi, reviewApi, stylistApi } from "@/lib/api";
+import { USE_MOCK, readGuestToken } from "@/lib/api/client";
 import { canModify } from "@/lib/booking";
 import { dateLong, dayOfMonth, price, time, toFa, weekdayShort } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { EmptyState, PageHeader, Panel, PaymentBadge, Stars, StatusBadge } from "./common";
 import { cn } from "@/lib/utils";
 
+const normalizePhone = (p?: string) => (p ?? "").replace(/\D/g, "").replace(/^(98|0)/, "");
+
 export function AppointmentsPage() {
   const { data } = useSuspenseQuery(appointmentsQuery());
   const { session } = useSession();
   const [tab, setTab] = useState<"all" | "upcoming" | "completed" | "cancelled">("all");
 
-  const mine = data.filter(
-    (a) =>
-      a.customerId === (session?.user.id ?? "c1") ||
-      (!!session?.user.phone && a.customerPhone === session.user.phone),
-  );
+  const mine = USE_MOCK
+    ? data.filter(
+        (a) =>
+          a.customerId === (session?.user.id ?? "c1") ||
+          (!!session?.user.phone &&
+            normalizePhone(a.customerPhone) === normalizePhone(session.user.phone)),
+      )
+    : data;
   const filtered = mine.filter((a) => {
     if (tab === "upcoming")
       return a.status === "pending" || a.status === "confirmed" || a.status === "in_progress";
@@ -118,7 +134,9 @@ export function AppointmentDetails({ id }: { id: string }) {
 
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
+  const [selectedServiceId, setSelectedServiceId] = useState("");
 
+  const guestToken = a.guestToken || readGuestToken(a.trackingCode) || undefined;
   const totalDur = a.services.reduce((sum, s) => sum + s.durationMin, 0);
   const availQuery = useQuery({
     queryKey: ["reschedule-avail", a.stylistId, reschedDay, totalDur],
@@ -137,12 +155,18 @@ export function AppointmentDetails({ id }: { id: string }) {
       appointmentApi.cancel(a.id, {
         reason: cancelReason || "لغو توسط مشتری",
         actorName: session?.user.name ?? a.customerName,
+        ...(guestToken ? { guestToken } : {}),
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       setCancelOpen(false);
       void qc.invalidateQueries({ queryKey: ["appointment", id] });
       void qc.invalidateQueries({ queryKey: ["appointments"] });
-      toast.success("نوبت با موفقیت لغو شد.");
+      const shiftedCount = updated.rearrangedAppointments?.length ?? 0;
+      toast.success(
+        shiftedCount > 0
+          ? `نوبت لغو شد و ${toFa(shiftedCount)} نوبت بعدی به‌صورت خودکار مرتب‌سازی شد.`
+          : "نوبت با موفقیت لغو شد.",
+      );
     },
     onError: (e) => toast.error(e.message),
   });
@@ -152,6 +176,7 @@ export function AppointmentDetails({ id }: { id: string }) {
       appointmentApi.reschedule(a.id, {
         start: reschedSlot,
         actorName: session?.user.name ?? a.customerName,
+        ...(guestToken ? { guestToken } : {}),
       }),
     onSuccess: () => {
       setReschedOpen(false);
@@ -162,10 +187,38 @@ export function AppointmentDetails({ id }: { id: string }) {
     onError: (e) => toast.error(e.message),
   });
 
+  const payDepositMut = useMutation({
+    mutationFn: async () => {
+      const init = await appointmentApi.initiateDepositPayment(a.id, guestToken);
+      return appointmentApi.verifyDepositPayment(a.id, init.authorityCode, true, guestToken);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["appointment", id] });
+      void qc.invalidateQueries({ queryKey: ["appointments"] });
+      toast.success("پرداخت آنلاین بیعانه با موفقیت انجام شد.");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const appointmentReviews = allReviews.filter((r) => r.appointmentId === a.id);
+  const unreviewedServices = a.services.filter(
+    (s) =>
+      !appointmentReviews.some(
+        (r) =>
+          (s.id && r.appointmentServiceId === s.id) ||
+          (!r.appointmentServiceId && a.services.length === 1),
+      ),
+  );
+  const targetServiceId =
+    selectedServiceId && unreviewedServices.some((s) => s.id === selectedServiceId)
+      ? selectedServiceId
+      : (unreviewedServices[0]?.id ?? "");
+
   const reviewMut = useMutation({
-    mutationFn: () => reviewApi.create(a.id, rating, comment),
+    mutationFn: () => reviewApi.create(a.id, rating, comment, targetServiceId || undefined),
     onSuccess: () => {
       setComment("");
+      setSelectedServiceId("");
       void qc.invalidateQueries({ queryKey: ["appointment", id] });
       void qc.invalidateQueries({ queryKey: ["reviews"] });
       toast.success("نظر و امتیاز شما با موفقیت ثبت شد.");
@@ -175,7 +228,6 @@ export function AppointmentDetails({ id }: { id: string }) {
 
   const allowCancel = canModify(a, "cancel");
   const allowReschedule = canModify(a, "reschedule");
-  const existingReview = allReviews.find((r) => r.appointmentId === a.id);
   const days = Array.from({ length: 10 }, (_, i) => new Date(Date.now() + (i + 1) * 86400000));
 
   return (
@@ -253,6 +305,43 @@ export function AppointmentDetails({ id }: { id: string }) {
               سیاست لغو و تغییر زمان ثبت‌شده در زمان رزرو: تا{" "}
               {toFa(a.policySnapshot.cancellationHours)} ساعت پیش از شروع نوبت.
             </div>
+
+            {a.status !== "cancelled" && a.status !== "no_show" && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {a.googleCalendarUrl && (
+                  <Button asChild size="sm" variant="outline">
+                    <a href={a.googleCalendarUrl} target="_blank" rel="noreferrer">
+                      <CalendarPlus className="size-4" />
+                      افزودن به تقویم گوگل
+                    </a>
+                  </Button>
+                )}
+                <Button asChild size="sm" variant="outline">
+                  <a
+                    href={appointmentApi.getCalendarIcsUrl(a.id, guestToken)}
+                    download={`appointment-${a.trackingCode}.ics`}
+                  >
+                    <Download className="size-4" />
+                    دانلود فایل تقویم (.ics)
+                  </a>
+                </Button>
+                {a.requiredDepositAmount > a.paidAmount &&
+                  (a.status === "pending" || a.status === "confirmed") && (
+                    <Button
+                      size="sm"
+                      disabled={payDepositMut.isPending}
+                      onClick={() => payDepositMut.mutate()}
+                    >
+                      {payDepositMut.isPending ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <CreditCard className="size-4" />
+                      )}
+                      پرداخت آنلاین بیعانه ({price(a.requiredDepositAmount - a.paidAmount)})
+                    </Button>
+                  )}
+              </div>
+            )}
           </div>
 
           {/* Customer Cancel & Reschedule Actions (FR-040, FR-041, FR-044) */}
@@ -377,22 +466,54 @@ export function AppointmentDetails({ id }: { id: string }) {
           {/* Review & Rating Section (FR-079, FR-080, BR-12) */}
           {a.status === "completed" && (
             <Panel title="ثبت نظر و امتیاز">
-              {existingReview ? (
-                <div className="space-y-2 text-xs">
-                  <Stars value={existingReview.rating} />
-                  <p className="leading-6 text-foreground">{existingReview.comment}</p>
-                  {existingReview.managerReply && (
-                    <div className="mt-3 rounded-sm bg-secondary/50 p-3">
-                      <span className="font-semibold text-primary">پاسخ مدیر سالن: </span>
-                      <span>{existingReview.managerReply}</span>
+              {appointmentReviews.length > 0 && (
+                <div className="mb-4 space-y-3">
+                  {appointmentReviews.map((rev) => (
+                    <div key={rev.id} className="space-y-2 rounded-sm border bg-muted/20 p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-primary">
+                          {rev.serviceName ?? "خدمت انجام‌شده"}
+                          {rev.stylistName ? ` · ${rev.stylistName}` : ""}
+                        </span>
+                        <Stars value={rev.rating} />
+                      </div>
+                      <p className="leading-6 text-foreground">{rev.comment}</p>
+                      {rev.managerReply && (
+                        <div className="mt-2 rounded-sm bg-secondary/50 p-2.5">
+                          <span className="font-semibold text-primary">پاسخ سالن: </span>
+                          <span>{rev.managerReply}</span>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  ))}
                 </div>
-              ) : (
+              )}
+
+              {unreviewedServices.length > 0 ? (
                 <div className="space-y-4">
                   <p className="text-xs text-muted-foreground">
-                    تجربه خود از این خدمت را با ما در میان بگذارید (یک نظر برای هر نوبت انجام‌شده).
+                    تجربه خود از هر خدمت را با ما در میان بگذارید.
                   </p>
+                  {a.services.length > 1 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        انتخاب خدمت برای ثبت نظر:
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {unreviewedServices.map((s) => (
+                          <Button
+                            key={s.id ?? s.serviceId}
+                            type="button"
+                            size="sm"
+                            variant={targetServiceId === s.id ? "default" : "outline"}
+                            onClick={() => setSelectedServiceId(s.id ?? "")}
+                          >
+                            {s.name}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="flex items-center gap-1.5">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
@@ -424,6 +545,10 @@ export function AppointmentDetails({ id }: { id: string }) {
                     ثبت نظر
                   </Button>
                 </div>
+              ) : (
+                appointmentReviews.length === 0 && (
+                  <p className="text-xs text-muted-foreground">نظری برای این نوبت ثبت نشده است.</p>
+                )
               )}
             </Panel>
           )}

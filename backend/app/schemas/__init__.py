@@ -1,2 +1,0 @@
-"""DTO/Pydantic schemas package."""
-

@@ -2,13 +2,16 @@ import { useState } from "react";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
   Ban,
+  Bot,
   EyeOff,
   Flag,
+  Loader2,
   Lock,
   MessageSquareReply,
   Plus,
   Search,
   ShieldAlert,
+  Sparkles,
   Unlock,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,7 +34,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { appointmentsQuery, customersQuery, reviewsQuery } from "@/lib/salon-queries";
-import { customerApi, reviewApi } from "@/lib/api";
+import { aiApi, customerApi, reviewApi } from "@/lib/api";
 import { dateLong, num, price, time, toFa } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type {
@@ -54,6 +57,19 @@ export function AdminCustomersAndReviews() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [reviewFilter, setReviewFilter] = useState<ReviewStatus | "all">("all");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [campaignAudience, setCampaignAudience] = useState("opted_in");
+  const [campaignGoal, setCampaignGoal] = useState("تخفیف آخر هفته خدمات رنگ و کراتینه");
+  const [campaignMessage, setCampaignMessage] = useState("");
+  const [aiNotice, setAiNotice] = useState("");
+
+  const aiCampaignMut = useMutation({
+    mutationFn: () => aiApi.campaignDraft(campaignAudience, campaignGoal),
+    onError: (e) => {
+      const msg = e.message || "این قابلیت هنوز در دسترس نیست";
+      setAiNotice(msg);
+      toast.info(msg);
+    },
+  });
 
   const actor = session?.user.name ?? "مدیر سالن";
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) ?? null;
@@ -101,6 +117,7 @@ export function AdminCustomersAndReviews() {
         <TabsList className="mb-6">
           <TabsTrigger value="customers">پرونده مشتریان ({toFa(customers.length)})</TabsTrigger>
           <TabsTrigger value="reviews">نظرات و امتیازها ({toFa(reviews.length)})</TabsTrigger>
+          <TabsTrigger value="campaigns">کمپین و پیام هوشمند (AI)</TabsTrigger>
         </TabsList>
 
         <TabsContent value="customers" className="space-y-4">
@@ -302,6 +319,72 @@ export function AdminCustomersAndReviews() {
             </div>
           )}
         </TabsContent>
+
+        <TabsContent value="campaigns" className="space-y-4">
+          <Panel
+            title="تولید متن کمپین و یادآورهای هوشمند مشتریان (AI)"
+            action={<Bot className="size-4 text-primary" />}
+          >
+            <div className="space-y-4 text-xs">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="font-medium">
+                  گروه مخاطب هدف
+                  <Select value={campaignAudience} onValueChange={setCampaignAudience}>
+                    <SelectTrigger className="mt-1.5 bg-background text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="opted_in">
+                        مشتریان دارای رضایت تبلیغاتی (FR-075)
+                      </SelectItem>
+                      <SelectItem value="vip">مشتریان وفادار و پرمراجعه</SelectItem>
+                      <SelectItem value="inactive">مشتریان بدون مراجعه اخیر</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="font-medium">
+                  هدف کمپین یا مناسبت
+                  <Input
+                    className="mt-1.5 bg-background text-xs"
+                    value={campaignGoal}
+                    onChange={(e) => setCampaignGoal(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={aiCampaignMut.isPending}
+                  onClick={() => aiCampaignMut.mutate()}
+                >
+                  {aiCampaignMut.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="size-4" />
+                  )}
+                  تولید پیش‌نویس پیام با هوش مصنوعی
+                </Button>
+                {aiNotice && (
+                  <span className="rounded-sm border bg-muted/40 px-3 py-1.5 text-amber-700">
+                    {aiNotice}
+                  </span>
+                )}
+              </div>
+
+              <label className="block font-medium">
+                متن قابل ویرایش پیش از ارسال نهایی توسط مدیر:
+                <Textarea
+                  className="mt-1.5 min-h-24 bg-background text-xs"
+                  value={campaignMessage}
+                  onChange={(e) => setCampaignMessage(e.target.value)}
+                  placeholder="متن پیام کمپین خود را بنویسید یا پس از فعال شدن سرویس AI به‌صورت خودکار تولید کنید…"
+                />
+              </label>
+            </div>
+          </Panel>
+        </TabsContent>
       </Tabs>
 
       {/* Customer Detail & Notes Drawer */}
@@ -340,6 +423,16 @@ function CustomerDetailDrawer({
 }) {
   const [content, setContent] = useState("");
   const [visibility, setVisibility] = useState<NoteVisibility>("assigned_staff");
+  const [aiNotice, setAiNotice] = useState("");
+
+  const aiSummaryMut = useMutation({
+    mutationFn: () => aiApi.customerSummary(c.id),
+    onError: (e) => {
+      const msg = e.message || "این قابلیت هنوز در دسترس نیست";
+      setAiNotice(msg);
+      toast.info(msg);
+    },
+  });
 
   const addNoteMut = useMutation({
     mutationFn: () => customerApi.addNote(c.id, { content, visibility, authorName: actor }),
@@ -360,6 +453,27 @@ function CustomerDetailDrawer({
           {price(c.totalSpent)}
         </SheetDescription>
       </SheetHeader>
+
+      <div className="rounded-md border border-dashed bg-secondary/30 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">خلاصه هوشمند علایق و سوابق مشتری (AI)</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={aiSummaryMut.isPending}
+            onClick={() => aiSummaryMut.mutate()}
+          >
+            {aiSummaryMut.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Bot className="size-3.5" />
+            )}
+            تولید خلاصه با هوش مصنوعی
+          </Button>
+        </div>
+        {aiNotice && <p className="mt-2 text-amber-700">{aiNotice}</p>}
+      </div>
 
       <div className="space-y-3 rounded-md border bg-card p-4 text-xs">
         <p className="font-semibold">افزودن یادداشت ضروری غیرحساس (FR-073, FR-074)</p>

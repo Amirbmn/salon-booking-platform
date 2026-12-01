@@ -1,6 +1,6 @@
 // Domain types strictly aligned with SRS v1.0, PostgreSQL schema v1.0, and FastAPI backend contracts.
 
-export type Role = "customer" | "admin";
+export type Role = "customer" | "stylist" | "admin";
 export type StaffRole = "manager" | "stylist" | "receptionist";
 export type NoteVisibility = "manager_only" | "assigned_staff";
 export type PricingType = "fixed" | "range";
@@ -14,9 +14,17 @@ export interface User {
   phone: string;
   email?: string;
   role: Role;
+  staffId?: string;
+  staffRole?: StaffRole;
   isPhoneVerified: boolean;
   marketingOptIn: boolean;
   avatarUrl?: string;
+}
+
+export interface OtpRequestResult {
+  phoneNumber: string;
+  expiresInSeconds: number;
+  devOtpCode?: string;
 }
 
 export interface SalonWorkingHour {
@@ -101,6 +109,9 @@ export interface Stylist {
   id: string;
   userId?: string;
   name: string;
+  phone?: string;
+  username?: string;
+  password?: string;
   staffRole: StaffRole;
   isBookable: boolean;
   title: string;
@@ -245,6 +256,14 @@ export interface Appointment {
   note?: string;
   actualDurationMin?: number;
   reviewed: boolean;
+  googleCalendarUrl?: string;
+  guestToken?: string;
+  rearrangedAppointments?: {
+    id: string;
+    trackingCode: string;
+    oldStartAt: string;
+    newStartAt: string;
+  }[];
   statusHistory: AppointmentStatusEvent[];
   transactions: Transaction[];
   createdAt: string;

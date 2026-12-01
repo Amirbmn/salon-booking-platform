@@ -330,6 +330,9 @@ function StaffEditorDrawer({
   onSaved: () => void;
 }) {
   const [name, setName] = useState(initial.name);
+  const [phone, setPhone] = useState(initial.phone ?? "");
+  const [username, setUsername] = useState(initial.username ?? "");
+  const [password, setPassword] = useState("");
   const [staffRole, setStaffRole] = useState<StaffRole>(initial.staffRole);
   const [isBookable, setIsBookable] = useState(initial.isBookable);
   const [title, setTitle] = useState(initial.title);
@@ -344,6 +347,9 @@ function StaffEditorDrawer({
         {
           ...initial,
           name: name.trim(),
+          ...(phone.trim() ? { phone: phone.trim() } : {}),
+          ...(username.trim() ? { username: username.trim() } : {}),
+          ...(password.trim() ? { password: password.trim() } : {}),
           staffRole,
           isBookable,
           title: title.trim(),
@@ -390,6 +396,42 @@ function StaffEditorDrawer({
           </Select>
         </label>
       </div>
+
+      {!initial.id && (
+        <div className="grid gap-3 rounded-md border bg-muted/30 p-3 sm:grid-cols-3">
+          <label className="text-xs">
+            شماره موبایل
+            <Input
+              dir="ltr"
+              className="mt-1 bg-background text-left"
+              placeholder="09120000000"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </label>
+          <label className="text-xs">
+            نام کاربری ورود
+            <Input
+              dir="ltr"
+              className="mt-1 bg-background text-left"
+              placeholder="stylist_user"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </label>
+          <label className="text-xs">
+            رمز عبور اولیه
+            <Input
+              dir="ltr"
+              type="password"
+              className="mt-1 bg-background text-left"
+              placeholder="حداقل ۶ کاراکتر"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
 
       <label className="flex items-center justify-between rounded-sm border p-3 text-xs cursor-pointer">
         <span>قابل رزرو در تقویم نوبت‌دهی (برای مدیر/پذیرشی که خدمت ارائه می‌دهد)</span>
