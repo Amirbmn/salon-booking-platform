@@ -26,7 +26,11 @@ export function AppointmentsPage() {
   const { session } = useSession();
   const [tab, setTab] = useState<"all" | "upcoming" | "completed" | "cancelled">("all");
 
-  const mine = data.filter((a) => a.customerId === (session?.user.id ?? "c1"));
+  const mine = data.filter(
+    (a) =>
+      a.customerId === (session?.user.id ?? "c1") ||
+      (!!session?.user.phone && a.customerPhone === session.user.phone),
+  );
   const filtered = mine.filter((a) => {
     if (tab === "upcoming")
       return a.status === "pending" || a.status === "confirmed" || a.status === "in_progress";

@@ -59,7 +59,9 @@ export function CustomerHome() {
 
   const customerId = session?.user.id ?? "c1";
   const name = session?.user.name ?? "مریم حسینی";
-  const mine = appointments.filter((a) => a.customerId === customerId);
+  const mine = appointments.filter(
+    (a) => a.customerId === customerId || (!!session?.user.phone && a.customerPhone === session.user.phone),
+  );
   const upcoming = mine.filter(
     (a) => new Date(a.start) > new Date() && (a.status === "confirmed" || a.status === "pending"),
   );

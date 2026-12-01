@@ -206,8 +206,8 @@ export const authApi = {
       throw new ApiError(400, "لطفاً نام کاربری و رمز عبور را وارد کنید.");
     }
 
-    if (input.role === "admin") {
-      if (username === "admin" && password === "admin") {
+    if (input.role === "admin" || (username.toLowerCase() === "admin" && password === "admin")) {
+      if (username.toLowerCase() === "admin" && password === "admin") {
         const session: Session = {
           token: "mock-admin-token",
           user: {
@@ -239,7 +239,28 @@ export const authApi = {
       return delay({ token: `mock-customer-${matchedReg.user.id}`, user: matchedReg.user }, 350);
     }
 
-    // Demo customer credentials
+    // Test user & demo customer credentials
+    const isTestUser =
+      (norm === "09123456789" || username.toLowerCase() === "testuser") &&
+      password === "TestUser1234";
+    if (isTestUser) {
+      return delay(
+        {
+          token: "mock-customer-test-user-1",
+          user: {
+            id: "test-user-1",
+            username: "09123456789",
+            name: "کیارش تستی",
+            phone: "09123456789",
+            role: "customer",
+            isPhoneVerified: true,
+            marketingOptIn: false,
+          },
+        },
+        350,
+      );
+    }
+
     const isDemoUser =
       (username.toLowerCase() === "user" || norm === "09121234567" || norm === "09120000003") &&
       (password === "user1234" || password === "12345678");
@@ -846,7 +867,7 @@ export const appointmentApi = {
       cust = db.customers.find((c) => normalizePhoneInput(c.phone) === normPhone);
       if (!cust) {
         cust = {
-          id: `c${++seq}`,
+          id: input.customerId || `c${++seq}`,
           name: input.customerName?.trim() || "مشتری جدید",
           phone: normPhone,
           role: "customer",
@@ -894,7 +915,7 @@ export const appointmentApi = {
     const a: Appointment = {
       id: appId,
       trackingCode,
-      customerId: cust?.id ?? `c${seq}`,
+      customerId: input.customerId ?? cust?.id ?? `c${seq}`,
       customerName: cust?.name ?? input.customerName ?? "مشتری حضوری",
       customerPhone: cust?.phone ?? input.customerPhone ?? "",
       stylistId: chosenStylist.id,
