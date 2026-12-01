@@ -53,45 +53,37 @@ class Command(BaseCommand):
             phone_number="+989120000001",
             defaults={"username": "admin", "full_name": "سارا رضایی", "is_phone_verified": True},
         )
-        if not u_mgr.username:
-            u_mgr.username = "admin"
-            u_mgr.save(update_fields=["username"])
-        if not u_mgr.has_usable_password():
-            u_mgr.set_password("admin")
-            u_mgr.save()
+        u_mgr.username = "admin"
+        u_mgr.is_phone_verified = True
+        u_mgr.set_password("admin")
+        u_mgr.save()
 
         u_sty1, _ = User.objects.get_or_create(
             phone_number="+989120000002",
             defaults={"username": "stylist", "full_name": "نگین محمدی", "is_phone_verified": True},
         )
-        if not u_sty1.username:
-            u_sty1.username = "stylist"
-            u_sty1.save(update_fields=["username"])
-        if not u_sty1.has_usable_password():
-            u_sty1.set_password("stylist1234")
-            u_sty1.save()
+        u_sty1.username = "stylist"
+        u_sty1.is_phone_verified = True
+        u_sty1.set_password("stylist1234")
+        u_sty1.save()
 
         u_sty2, _ = User.objects.get_or_create(
             phone_number="+989120000005",
             defaults={"username": "stylist2", "full_name": "الهام نوری", "is_phone_verified": True},
         )
-        if not u_sty2.username:
-            u_sty2.username = "stylist2"
-            u_sty2.save(update_fields=["username"])
-        if not u_sty2.has_usable_password():
-            u_sty2.set_password("stylist1234")
-            u_sty2.save()
+        u_sty2.username = "stylist2"
+        u_sty2.is_phone_verified = True
+        u_sty2.set_password("stylist1234")
+        u_sty2.save()
 
         u_test, _ = User.objects.get_or_create(
             phone_number="+989123456789",
             defaults={"username": "testuser", "full_name": "کیارش تستی", "is_phone_verified": True},
         )
-        if not u_test.username:
-            u_test.username = "testuser"
-            u_test.save(update_fields=["username"])
-        if not u_test.has_usable_password():
-            u_test.set_password("TestUser1234")
-            u_test.save()
+        u_test.username = "testuser"
+        u_test.is_phone_verified = True
+        u_test.set_password("TestUser1234")
+        u_test.save()
 
         SalonStaff.objects.get_or_create(
             salon=salon,
